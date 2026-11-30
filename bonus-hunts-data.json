@@ -1,7 +1,31 @@
 {
   "username": "oscolderst",
-  "generatedAt": "2026-11-26T22:36:44.930Z",
+  "generatedAt": "2026-11-30T23:09:08.220Z",
   "hunts": [
+    {
+      "id": "cmx3npdjq0dqqjc1f34zm40mo",
+      "title": "Bonus hunt 92",
+      "casino": "Stake",
+      "currency": "EUR",
+      "createdAt": "2026-11-30T19:24:00.854Z",
+      "updatedAt": "2026-11-30T19:24:00.854Z",
+      "isOpening": false,
+      "startCost": 500,
+      "bonusCount": 0,
+      "totalWinnings": 0,
+      "profitLoss": -500,
+      "profitLossPercentage": -100,
+      "averagePayoutRequired": 0,
+      "currentAverage": 0,
+      "averageBetSize": 0,
+      "cumulativeMultiplier": 0,
+      "currentAverageMultiplier": 0,
+      "averageRequiredMultiplier": 0,
+      "highestWin": null,
+      "highestMulti": null,
+      "lowestMulti": null,
+      "bonuses": []
+    },
     {
       "id": "cmwxo156o0084jc6159oodwls",
       "title": "Bonus hunt 91",
