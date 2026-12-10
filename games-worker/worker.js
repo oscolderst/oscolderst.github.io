@@ -11,7 +11,8 @@
  *   TWITCH_CLIENT_ID  text    the Twitch app's Client ID (same app as the Shop login)
  *   SE_CHANNEL        text    StreamElements channel name, e.g. taydodrill
  *   ALLOWED_ORIGIN    text    https://oscolderst.com
- *   MIN_BET / MAX_BET / DAILY_LIMIT / MAX_WIN   text, optional (defaults 10 / 5000 / 50000 / 500000)
+ *   MIN_BET / MAX_BET / MAX_WIN   text, optional (defaults 10 / 5000 / 500000)
+ *   DAILY_LIMIT       text, optional: most points a player can bet per day (not set = no limit)
  * Bindings: D1 database bound as DB (tables are created automatically).
  */
 const SE = 'https://api.streamelements.com/kappa/v2';
@@ -37,7 +38,7 @@ export default {
     const limits = {
       min: int(env.MIN_BET, 10),
       max: int(env.MAX_BET, 5000),
-      daily: int(env.DAILY_LIMIT, 50000),
+      daily: int(env.DAILY_LIMIT, 0),   // 0 = no daily limit
       maxWin: int(env.MAX_WIN, 500000)
     };
 
@@ -93,8 +94,9 @@ export default {
           wageredToday(env, user.login),
           env.DB.prepare("SELECT game, bet, payout, mult, detail, ts FROM bets WHERE user = ? AND status != 'active' ORDER BY id DESC LIMIT 15").bind(user.login).all()
         ]);
-        const mg = await getMines(env, user.login);
-        return json({ user: { name: user.name, avatar: user.avatar, login: user.login }, balance, limits: { ...limits, wageredToday: wagered }, history: history.results, mines: mg ? minesView(mg, limits) : null });
+        const [mg, bj] = await Promise.all([getMines(env, user.login), getBJ(env, user.login)]);
+        return json({ user: { name: user.name, avatar: user.avatar, login: user.login }, balance, limits: { ...limits, wageredToday: wagered }, history: history.results,
+          mines: mg ? minesView(mg, limits) : null, blackjack: bj ? bjView(bj) : null });
       }
 
       /* ---- play ---- */
@@ -110,7 +112,7 @@ export default {
         if (!(await lock(env, user.login))) return json({ error: 'busy' }, 429);
         try {
           const wagered = await wageredToday(env, user.login);
-          if (wagered + bet > limits.daily) return json({ error: 'daily_limit', limits: { ...limits, wageredToday: wagered } }, 403);
+          if (limits.daily && wagered + bet > limits.daily) return json({ error: 'daily_limit', limits: { ...limits, wageredToday: wagered } }, 403);
           const balance = await getPoints(env, user.login);
           if (balance < bet) return json({ error: 'not_enough_points', balance }, 403);
 
@@ -134,6 +136,71 @@ export default {
         }
       }
 
+      /* ---- Blackjack: deal, hit, stand, double ---- */
+      if (path.startsWith('/blackjack/') && req.method === 'POST') {
+        const body = await req.json().catch(() => ({}));
+        if (!(await lock(env, user.login))) return json({ error: 'busy' }, 429);
+        try {
+          let g = await getBJ(env, user.login);
+
+          if (path === '/blackjack/deal') {
+            if (g) return json({ error: 'game_active', blackjack: bjView(g) }, 409);
+            const bet = Number(body.bet);
+            if (!Number.isInteger(bet) || bet < limits.min || bet > limits.max) return json({ error: 'bad_bet', limits }, 400);
+            const wagered = await wageredToday(env, user.login);
+            if (limits.daily && wagered + bet > limits.daily) return json({ error: 'daily_limit', limits: { ...limits, wageredToday: wagered } }, 403);
+            const balance = await getPoints(env, user.login);
+            if (balance < bet) return json({ error: 'not_enough_points', balance }, 403);
+            const debit = await addPoints(env, user.login, -bet);
+            if (!debit.ok) return json({ error: 'points_error' }, 502);
+            const shoe = shuffle([...Array(52 * 6).keys()].map(c => c % 52));
+            g = { user: user.login, bet, doubled: 0, shoe, player: [], dealer: [] };
+            g.player.push(shoe.pop()); g.dealer.push(shoe.pop()); g.player.push(shoe.pop()); g.dealer.push(shoe.pop());
+            const row = await env.DB.prepare('INSERT INTO bets (user, name, game, bet, payout, mult, detail, status, ts) VALUES (?, ?, ?, ?, 0, 0, ?, ?, ?)')
+              .bind(user.login, user.name, 'blackjack', bet, '{}', 'active', Date.now()).run();
+            g.bet_id = row.meta.last_row_id;
+            // Naturals are settled straight away (the dealer peeks for blackjack).
+            if (isBJ(g.player) || isBJ(g.dealer)) {
+              const r = await settleBJ(env, user, g, limits);
+              return json({ ...r, balance: r.balance != null ? r.balance : debit.balance, wageredToday: wagered + bet }, r.error ? 502 : 200);
+            }
+            await saveBJ(env, g, true);
+            return json({ blackjack: bjView(g), balance: debit.balance, wageredToday: wagered + bet });
+          }
+
+          if (!g) return json({ error: 'no_game' }, 404);
+
+          if (path === '/blackjack/hit') {
+            g.player.push(g.shoe.pop());
+            const v = handValue(g.player).total;
+            if (v >= 21) { const r = await settleBJ(env, user, g, limits); return json(r, r.error ? 502 : 200); }
+            await saveBJ(env, g);
+            return json({ blackjack: bjView(g) });
+          }
+          if (path === '/blackjack/stand') {
+            const r = await settleBJ(env, user, g, limits);
+            return json(r, r.error ? 502 : 200);
+          }
+          if (path === '/blackjack/double') {
+            if (g.player.length !== 2 || g.doubled) return json({ error: 'cannot_double' }, 400);
+            const wagered = await wageredToday(env, user.login);
+            if (limits.daily && wagered + g.bet > limits.daily) return json({ error: 'daily_limit', limits: { ...limits, wageredToday: wagered } }, 403);
+            const balance = await getPoints(env, user.login);
+            if (balance < g.bet) return json({ error: 'not_enough_points', balance }, 403);
+            const debit = await addPoints(env, user.login, -g.bet);
+            if (!debit.ok) return json({ error: 'points_error' }, 502);
+            g.doubled = 1;
+            await env.DB.prepare('UPDATE bets SET bet = ? WHERE id = ?').bind(g.bet * 2, g.bet_id).run();
+            g.player.push(g.shoe.pop());
+            const r = await settleBJ(env, user, g, limits);
+            return json({ ...r, balance: r.balance != null ? r.balance : debit.balance }, r.error ? 502 : 200);
+          }
+          return json({ error: 'not_found' }, 404);
+        } finally {
+          await unlock(env, user.login);
+        }
+      }
+
       /* ---- Mines: start, reveal tiles, cash out ---- */
       if (path.startsWith('/mines/') && req.method === 'POST') {
         const body = await req.json().catch(() => ({}));
@@ -147,7 +214,7 @@ export default {
             if (!Number.isInteger(bet) || bet < limits.min || bet > limits.max) return json({ error: 'bad_bet', limits }, 400);
             if (!Number.isInteger(count) || count < 1 || count > 24) return json({ error: 'bad_params' }, 400);
             const wagered = await wageredToday(env, user.login);
-            if (wagered + bet > limits.daily) return json({ error: 'daily_limit', limits: { ...limits, wageredToday: wagered } }, 403);
+            if (limits.daily && wagered + bet > limits.daily) return json({ error: 'daily_limit', limits: { ...limits, wageredToday: wagered } }, 403);
             const balance = await getPoints(env, user.login);
             if (balance < bet) return json({ error: 'not_enough_points', balance }, 403);
             const debit = await addPoints(env, user.login, -bet);
@@ -263,6 +330,63 @@ async function cashOut(env, user, g, limits) {
   return { cashout: true, payout, mult, profit: payout - g.bet, layout: g.layout, revealed: g.revealed, balance: credit.balance, mines: null };
 }
 
+/* Blackjack: 6 decks, dealer stands on all 17s, blackjack pays 3:2, double on the first two cards.
+   Cards are 0–51: rank = c % 13 (0 = ace … 12 = king), suit = floor(c / 13). */
+function cardPoints(c) { const r = c % 13; return r === 0 ? 11 : r >= 9 ? 10 : r + 1; }
+function handValue(cards) {
+  let total = 0, aces = 0;
+  for (const c of cards) { total += cardPoints(c); if (c % 13 === 0) aces++; }
+  while (total > 21 && aces) { total -= 10; aces--; }
+  return { total, soft: aces > 0 };
+}
+function isBJ(cards) { return cards.length === 2 && handValue(cards).total === 21; }
+function bjView(g, reveal) {
+  const p = handValue(g.player);
+  return { bet: g.bet * (g.doubled ? 2 : 1), baseBet: g.bet, doubled: !!g.doubled, player: g.player, playerTotal: p.total, playerSoft: p.soft,
+    dealer: reveal ? g.dealer : [g.dealer[0]], dealerTotal: reveal ? handValue(g.dealer).total : handValue([g.dealer[0]]).total,
+    canDouble: g.player.length === 2 && !g.doubled };
+}
+async function getBJ(env, login) {
+  const r = await env.DB.prepare('SELECT * FROM blackjack WHERE user = ?').bind(login).first();
+  if (!r) return null;
+  return { user: r.user, bet_id: r.bet_id, bet: r.bet, doubled: r.doubled, shoe: JSON.parse(r.shoe), player: JSON.parse(r.player), dealer: JSON.parse(r.dealer) };
+}
+function saveBJ(env, g, isNew) {
+  return isNew
+    ? env.DB.prepare('INSERT INTO blackjack (user, bet_id, bet, doubled, shoe, player, dealer, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(g.user, g.bet_id, g.bet, g.doubled, JSON.stringify(g.shoe), JSON.stringify(g.player), JSON.stringify(g.dealer), Date.now()).run()
+    : env.DB.prepare('UPDATE blackjack SET doubled = ?, shoe = ?, player = ? WHERE user = ?')
+        .bind(g.doubled, JSON.stringify(g.shoe), JSON.stringify(g.player), g.user).run();
+}
+/* Dealer plays (unless the player is bust or has a natural), then the hand is paid and closed. */
+async function settleBJ(env, user, g, limits) {
+  const stake = g.bet * (g.doubled ? 2 : 1);
+  const pBJ = isBJ(g.player) && !g.doubled, dBJ = isBJ(g.dealer);
+  let p = handValue(g.player).total, outcome, mult;
+  if (pBJ || dBJ) { outcome = pBJ && dBJ ? 'push' : pBJ ? 'blackjack' : 'dealer_blackjack'; }
+  else if (p > 21) outcome = 'bust';
+  else {
+    while (handValue(g.dealer).total < 17) g.dealer.push(g.shoe.pop());
+    const d = handValue(g.dealer).total;
+    outcome = d > 21 ? 'dealer_bust' : p > d ? 'win' : p === d ? 'push' : 'lose';
+  }
+  mult = { blackjack: 2.5, win: 2, dealer_bust: 2, push: 1 }[outcome] || 0;
+  const payout = Math.min(Math.floor(stake * mult), limits.maxWin);
+  let status = 'ok', balance = null;
+  if (payout > 0) {
+    let credit = await addPoints(env, user.login, payout);
+    if (!credit.ok) credit = await addPoints(env, user.login, payout);
+    if (credit.ok) balance = credit.balance; else status = 'payout_failed';
+  }
+  const detail = { player: g.player, dealer: g.dealer, pt: handValue(g.player).total, dt: handValue(g.dealer).total, outcome, doubled: !!g.doubled };
+  await env.DB.batch([
+    env.DB.prepare('UPDATE bets SET bet = ?, payout = ?, mult = ?, detail = ?, status = ?, ts = ? WHERE id = ?').bind(stake, payout, mult, JSON.stringify(detail), status, Date.now(), g.bet_id),
+    env.DB.prepare('DELETE FROM blackjack WHERE user = ?').bind(g.user)
+  ]);
+  if (status !== 'ok') return { error: 'payout_failed', payout };
+  return { done: true, outcome, payout, profit: payout - stake, mult, blackjack: null, final: bjView(g, true), balance };
+}
+
 /* Random order (Fisher–Yates) using the secure random source. */
 function shuffle(a) {
   for (let i = a.length - 1; i > 0; i--) { const j = randInt(i + 1); [a[i], a[j]] = [a[j], a[i]]; }
@@ -322,7 +446,8 @@ async function setup(env) {
     env.DB.prepare('CREATE INDEX IF NOT EXISTS bets_user ON bets (user, ts)'),
     env.DB.prepare('CREATE INDEX IF NOT EXISTS bets_ts ON bets (ts)'),
     env.DB.prepare('CREATE TABLE IF NOT EXISTS locks (user TEXT PRIMARY KEY, until INTEGER)'),
-    env.DB.prepare('CREATE TABLE IF NOT EXISTS mines (user TEXT PRIMARY KEY, bet_id INTEGER, bet INTEGER, mines INTEGER, layout TEXT, revealed TEXT, ts INTEGER)')
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS mines (user TEXT PRIMARY KEY, bet_id INTEGER, bet INTEGER, mines INTEGER, layout TEXT, revealed TEXT, ts INTEGER)'),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS blackjack (user TEXT PRIMARY KEY, bet_id INTEGER, bet INTEGER, doubled INTEGER, shoe TEXT, player TEXT, dealer TEXT, ts INTEGER)')
   ]);
   ready = true;
 }
