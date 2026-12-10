@@ -108,7 +108,7 @@
       ls(STORE, {session:r.session, user:r.user});
     }).catch(function(){ state.notice = 'Twitch login failed, please try again.'; });
   }
-  function logout(){ ls(STORE, null); state.me = null; render(); }
+  function logout(){ ls(STORE, null); state.me = null; state.meError = ''; render(); }
 
   /* ---------- state ---------- */
   var state = {
@@ -161,6 +161,18 @@
   function renderAccount(){
     var bar = el('div', 'gm-account');
     var me = state.me, auth = ls(STORE);
+    if(auth && !me && state.meError){
+      var et = el('div', 'gm-account-txt');
+      et.appendChild(el('b', null, 'Couldn\u2019t load your points'));
+      et.appendChild(el('span', 'gm-err-detail', state.meError));
+      bar.appendChild(et);
+      var retry = el('button', 'gm-twitch gm-retry', 'Try again'); retry.type = 'button';
+      retry.addEventListener('click', function(){ state.meError = ''; loadMe(); });
+      bar.appendChild(retry);
+      var lo = el('button', 'gm-logout', 'Log out'); lo.type = 'button'; lo.addEventListener('click', logout);
+      bar.appendChild(lo);
+      return bar;
+    }
     if(auth && !me){ bar.appendChild(el('span', 'gm-muted', 'Loading your points…')); return bar; }
     if(!me){
       var t = el('div', 'gm-account-txt');
@@ -425,7 +437,12 @@
   function loadMe(){
     if(!ls(STORE)){ render(); return Promise.resolve(); }
     render();
-    return api('GET', '/me').then(function(r){ state.me = r; render(); }).catch(function(e){ if(e.code !== 'unauthorized'){ state.notice = 'Couldn’t load your points, try again later.'; } render(); });
+    return api('GET', '/me').then(function(r){ state.me = r; state.meError = ''; render(); }).catch(function(e){
+      if(e.code === 'unauthorized'){ render(); return; }
+      var d = e.data || {};
+      state.meError = d.detail ? d.detail : d.missing ? 'Games setup incomplete (' + d.missing.join(', ') + ')' : e.code === 'server' || e.code === 'setup' ? 'Server error' : 'Could not reach the games server. Check your connection and try again.';
+      render();
+    });
   }
   function loadFeed(){
     return api('GET', '/feed').then(function(r){

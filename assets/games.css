@@ -134,3 +134,6 @@
   .gm-coin.is-flipping,.gm-marker{transition:none;}
   .gm-balance-val.is-up,.gm-balance-val.is-down{animation:none;}
 }
+.gm-err-detail{color:#ff8a8a !important;overflow-wrap:anywhere;}
+.gm-retry{background:var(--accent);color:#1a1206;box-shadow:none;}
+.gm-retry:hover{background:var(--accent-2);}

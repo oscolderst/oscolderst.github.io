@@ -42,7 +42,11 @@ export default {
 
     // Setup check: tells which setting is missing instead of a generic error.
     const missing = ['DB', 'SE_JWT', 'SESSION_SECRET', 'TWITCH_CLIENT_ID', 'SE_CHANNEL'].filter(k => !env[k]);
-    if (path === '/' && req.method === 'GET') return json({ ok: !missing.length, missing });
+    if (path === '/' && req.method === 'GET') {
+      if (missing.length) return json({ ok: false, missing });
+      const se = await checkStreamElements(env).catch(e => 'error: ' + e.message);
+      return json({ ok: se === 'ok', missing, streamelements: se });
+    }
     if (missing.length) return json({ error: 'setup', missing }, 500);
 
     try {
@@ -173,10 +177,21 @@ async function seChannel(env) {
   return channelId;
 }
 async function getPoints(env, login) {
-  const r = await fetch(`${SE}/points/${await seChannel(env)}/${encodeURIComponent(login)}`, { headers: { Authorization: 'Bearer ' + env.SE_JWT } });
+  // Reading points is public on StreamElements; only changing them needs the JWT.
+  const r = await fetch(`${SE}/points/${await seChannel(env)}/${encodeURIComponent(login)}`);
   if (r.status === 404) return 0;
-  if (!r.ok) throw stepErr('streamelements', 'Could not read points (HTTP ' + r.status + ')' + (r.status === 401 ? ': check SE_JWT' : ''));
+  if (!r.ok) throw stepErr('streamelements', 'Could not read points (HTTP ' + r.status + ')');
   return Number((await r.json()).points) || 0;
+}
+/* Setup check: is SE_JWT valid, and is it the token of the SE_CHANNEL channel? */
+async function checkStreamElements(env) {
+  const id = await seChannel(env);
+  const r = await fetch(`${SE}/channels/me`, { headers: { Authorization: 'Bearer ' + env.SE_JWT, Accept: 'application/json' } });
+  if (r.status === 401 || r.status === 403) return 'SE_JWT is not valid (HTTP ' + r.status + '): copy the JWT Token again from StreamElements';
+  if (!r.ok) return 'could not check SE_JWT (HTTP ' + r.status + ')';
+  const me = await r.json();
+  if (me._id !== id) return 'SE_JWT belongs to the channel "' + (me.username || me._id) + '", not "' + env.SE_CHANNEL + '"';
+  return 'ok';
 }
 async function addPoints(env, login, amount) {
   const r = await fetch(`${SE}/points/${await seChannel(env)}/${encodeURIComponent(login)}/${amount}`, {
