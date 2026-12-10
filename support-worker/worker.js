@@ -245,8 +245,9 @@ function mapMessage(x, botId) {
   if ((!x.content && !files.length) || x.content.startsWith('//')) return null;
   return {
     id: x.id, author: 'staff', text: x.content, files, ts: Date.parse(x.timestamp),
-    name: x.author.global_name || x.author.username,
-    avatar: x.author.avatar ? `https://cdn.discordapp.com/avatars/${x.author.id}/${x.author.avatar}.png?size=64` : null
+    // Replies are shown as the team: the staff member's name and picture never leave the Worker.
+    name: 'OSCOLDERST Support',
+    avatar: null
   };
 }
 

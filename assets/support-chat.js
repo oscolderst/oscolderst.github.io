@@ -9,6 +9,7 @@
     API: 'https://oscolderst-support.oscolderst.workers.dev',
     REDIRECT_URI: 'https://oscolderst.com/'
   };
+  var STAFF_NAME = 'OSCOLDERST Support';
   var STORE = 'oscolderst_support', SEEN = 'oscolderst_support_seen';
   var POLL_TICKET = 5000, POLL_LIST = 10000, POLL_CLOSED = 60000;
   var TOPICS = ['Bonus code', 'Shop / points', 'Bonus Hunt', 'Something else'];
@@ -443,9 +444,10 @@
     list.appendChild(el('div', 'sc-day', new Date(messages[0].ts).toLocaleDateString([], {day:'numeric', month:'short'})));
     messages.forEach(function(m){
       var row = el('div', 'sc-msg sc-msg--' + (m.author === 'me' ? 'me' : 'staff') + (m.pending ? ' sc-msg--pending' : ''));
-      if(m.author !== 'me'){ var a = document.createElement('img'); a.alt = ''; a.src = m.avatar || '/assets/img/favicon-64.png'; row.appendChild(a); }
+      // Staff replies always show as the team, never as the person answering.
+      if(m.author !== 'me'){ var a = document.createElement('img'); a.alt = ''; a.src = '/assets/img/favicon-64.png'; row.appendChild(a); }
       var bub = el('div', 'sc-bubble');
-      if(m.author !== 'me') bub.appendChild(el('span', 'sc-name', m.name || 'Support'));
+      if(m.author !== 'me') bub.appendChild(el('span', 'sc-name', STAFF_NAME));
       (m.files || []).forEach(function(f){
         var a = el('a', f.image ? 'sc-img' : 'sc-file'); a.href = f.url; a.target = '_blank'; a.rel = 'noopener';
         if(f.image){
