@@ -261,7 +261,8 @@
 
   function render(){
     root.innerHTML = '';
-    root.appendChild(renderAccount());
+    var acc = renderAccount();   // only shown for errors and notices: the top bar shows name and points
+    if(acc) root.appendChild(acc);
     root.appendChild(renderTabs());
     root.appendChild(renderBoard());
     root.appendChild(renderLists());
@@ -282,34 +283,11 @@
       bar.appendChild(lo);
       return bar;
     }
-    if(auth && !me){ bar.appendChild(el('span', 'gm-muted', 'Loading your points…')); return bar; }
-    if(!me){
-      var t = el('div', 'gm-account-txt');
-      t.appendChild(el('b', null, 'Log in to play'));
-      t.appendChild(el('span', null, 'Your points are linked to your Twitch account.'));
-      bar.appendChild(t);
-      var b = btn('gm-twitch', ICON.twitch + '<span>Log in with Twitch</span>');
-      b.addEventListener('click', login);
-      bar.appendChild(b);
-      if(state.notice){ bar.appendChild(el('p', 'gm-notice', state.notice)); state.notice = ''; }
+    if(!me && state.notice){
+      bar.appendChild(el('p', 'gm-notice', state.notice)); state.notice = '';
       return bar;
     }
-    var who = el('div', 'gm-who');
-    var av = el('span', 'gm-avatar');
-    if(me.user.avatar){ var img = document.createElement('img'); img.src = me.user.avatar; img.alt = ''; av.appendChild(img); }
-    else av.textContent = (me.user.name || '?').charAt(0).toUpperCase();
-    who.appendChild(av);
-    var nm = el('div', 'gm-account-txt');
-    nm.appendChild(el('b', null, me.user.name));
-    var out = btn('gm-logout', 'Log out'); out.addEventListener('click', logout);
-    nm.appendChild(out);
-    who.appendChild(nm);
-    bar.appendChild(who);
-    var bal = el('div', 'gm-balance');
-    bal.appendChild(el('span', 'gm-balance-label', 'Your ' + state.pointsName));
-    bal.appendChild(el('b', 'gm-balance-val', fmt(me.balance)));
-    bar.appendChild(bal);
-    return bar;
+    return null;
   }
   function setBalance(v, up){
     notifyPoints(v);
