@@ -460,3 +460,6 @@
     main > section:first-child,
     main > .sr-only:first-child + section{padding-top:20px;}
   }
+  /* Offer cards are drawn from /data/offers.json: keep room for them while they load. */
+  .deal-row[aria-busy="true"]{min-height:640px;}
+  .deal-error{grid-column:1/-1;text-align:center;color:var(--muted);padding:40px 0;}

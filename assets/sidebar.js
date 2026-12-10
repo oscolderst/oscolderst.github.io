@@ -40,9 +40,10 @@
     '<div class="mobile-bar">' +
       '<button class="side-toggle" id="sideToggle" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="sidebar">' + ICON.menu + '</button>' +
       '<a class="mobile-brand" href="/" aria-label="oscolderst home"><img src="/assets/img/logo.webp" alt="oscolderst" width="640" height="141"></a>' +
+      '<a class="live-badge live-badge--mobile" hidden target="_blank" rel="noopener"><i></i>LIVE</a>' +
       '<div class="ub-slot"></div>' +
     '</div>' +
-    '<div class="user-bar" id="userBar"><div class="ub-slot"></div></div>' +
+    '<div class="user-bar" id="userBar"><a class="live-badge" hidden target="_blank" rel="noopener"><i></i>LIVE</a><div class="ub-slot"></div></div>' +
     '<div class="side-backdrop" id="sideBackdrop"></div>' +
     '<aside class="sidebar" id="sidebar">' +
       '<a class="side-brand" href="/" aria-label="oscolderst home">' +
@@ -195,4 +196,38 @@
   document.addEventListener('visibilitychange', function(){ if(!document.hidden) ubLoadPoints(); });
   ubRender();
   ubLoadPoints();
+
+  /* ---------- visit statistics: Cloudflare Web Analytics (no cookies, nothing personal) ----------
+     Paste the token from Cloudflare → Analytics & Logs → Web Analytics → oscolderst.com. Empty = off. */
+  var CF_ANALYTICS_TOKEN = '61996963232e45d2bac8b063fa1ee5d4';
+  if(CF_ANALYTICS_TOKEN && location.hostname === 'oscolderst.com'){
+    var cf = document.createElement('script');
+    cf.defer = true;
+    cf.src = 'https://static.cloudflareinsights.com/beacon.min.js';
+    cf.setAttribute('data-cf-beacon', JSON.stringify({token:CF_ANALYTICS_TOKEN}));
+    document.head.appendChild(cf);
+  }
+
+  /* ---------- LIVE badge: shown in the top bar and next to "Stream" in the menu while the stream is on ---------- */
+  var LIVE_API = 'https://oscolderst-games.oscolderst.workers.dev/live';
+  function showLive(d){
+    var url = 'https://www.twitch.tv/' + ((d && d.channel) || 'oscolderst');
+    var on = !!(d && d.live);
+    document.querySelectorAll('.live-badge').forEach(function(b){
+      b.hidden = !on; b.href = url;
+      b.title = on ? ((d.title || 'Live now') + (d.viewers != null ? ' — ' + d.viewers + ' watching' : '')) : '';
+    });
+    var stream = sidebar.querySelector('.side-nav a[href^="https://www.twitch.tv/"]');
+    if(stream){
+      var tag = stream.querySelector('.nav-live');
+      if(on && !tag){ tag = document.createElement('span'); tag.className = 'nav-live'; tag.textContent = 'LIVE'; stream.insertBefore(tag, stream.querySelector('.ext')); }
+      else if(!on && tag) tag.remove();
+    }
+  }
+  function checkLive(){
+    if(document.hidden) return;
+    fetch(LIVE_API).then(function(r){ return r.ok ? r.json() : null; }).then(showLive).catch(function(){});
+  }
+  checkLive();
+  setInterval(checkLive, 120000);
 })();

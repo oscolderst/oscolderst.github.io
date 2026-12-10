@@ -116,6 +116,16 @@ body.has-sidebar main{max-width:none;padding:0 40px;}
 .ub-menu a:hover,.ub-menu button:hover{background:rgba(255,255,255,.06);}
 .ub-menu button{color:#ff8a8a;}
 .mobile-bar .ub-slot{display:none;}
+/* LIVE badge */
+.live-badge{display:inline-flex;align-items:center;gap:7px;margin-right:12px;padding:6px 11px;border-radius:999px;background:#e91916;color:#fff;font-weight:900;font-size:12px;letter-spacing:1px;text-decoration:none;box-shadow:0 0 18px rgba(233,25,22,.45);}
+.live-badge[hidden]{display:none;}
+.live-badge i{width:7px;height:7px;border-radius:50%;background:#fff;animation:live-pulse 1.4s ease-in-out infinite;}
+.live-badge:hover{filter:brightness(1.1);}
+.live-badge--mobile{display:none;}
+.nav-live{margin-left:auto;padding:2px 7px;border-radius:6px;background:#e91916;color:#fff;font-size:10px;font-weight:900;letter-spacing:.8px;}
+.nav-live + .ext{margin-left:8px !important;}
+@keyframes live-pulse{50%{opacity:.35;}}
+@media (prefers-reduced-motion:reduce){ .live-badge i{animation:none;} }
 
 /* ---- mobile ---- */
 .mobile-bar{display:none;}
@@ -150,6 +160,8 @@ body.has-sidebar main{max-width:none;padding:0 40px;}
   .side-toggle svg{width:19px;height:19px;}
   .mobile-brand{display:block;line-height:0;}
   .user-bar{display:none;}
+  .mobile-bar .live-badge--mobile:not([hidden]){display:inline-flex;margin:0 0 0 auto;padding:5px 9px;font-size:11px;}
+  .mobile-bar .live-badge--mobile:not([hidden]) + .ub-slot{margin-left:8px;}
   .mobile-bar .ub-slot{display:flex;margin-left:auto;}
   .mobile-bar .ub-name{display:none;}
   .mobile-bar .ub-pill{gap:7px;padding:3px 8px 3px 3px;}

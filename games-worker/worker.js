@@ -14,6 +14,7 @@
  *   MIN_BET / MAX_BET / MAX_WIN   text, optional (defaults 10 / 5000 / 500000)
  *   DAILY_LIMIT       text, optional: most points a player can bet per day (not set = no limit)
  * Bindings: D1 database bound as DB (tables are created automatically).
+ * More optional settings for the site extras (LIVE badge, admin panel…) are listed further down.
  */
 const SE = 'https://api.streamelements.com/kappa/v2';
 const EDGE = 0;                 // no house edge: every game pays the fair odds
@@ -84,8 +85,14 @@ export default {
         return json({ recent: recent.results, top: top.results, limits });
       }
 
+      const extra = await handleExtras(req, env, path, json, limits);
+      if (extra) return extra;
+
       const user = await verify(env, req.headers.get('Authorization'));
       if (!user) return json({ error: 'unauthorized' }, 401);
+
+      const playerExtra = await handlePlayerExtras(req, env, path, json, limits, user);
+      if (playerExtra) return playerExtra;
 
       /* ---- my balance, limits and history ---- */
       if (path === '/me' && req.method === 'GET') {
@@ -94,9 +101,10 @@ export default {
           wageredToday(env, user.login),
           env.DB.prepare("SELECT game, bet, payout, mult, detail, ts FROM bets WHERE user = ? AND status != 'active' ORDER BY id DESC LIMIT 15").bind(user.login).all()
         ]);
-        const [mg, bj] = await Promise.all([getMines(env, user.login), getBJ(env, user.login)]);
+        await setupExtras(env);
+        const [mg, bj, cr] = await Promise.all([getMines(env, user.login), getBJ(env, user.login), getCrash(env, user.login)]);
         return json({ user: { name: user.name, avatar: user.avatar, login: user.login }, balance, limits: { ...limits, wageredToday: wagered }, history: history.results,
-          mines: mg ? minesView(mg, limits) : null, blackjack: bj ? bjView(bj) : null });
+          mines: mg ? minesView(mg, limits) : null, blackjack: bj ? bjView(bj) : null, crash: cr ? crashView(cr, Date.now()) : null });
       }
 
       /* ---- play ---- */
@@ -499,12 +507,379 @@ async function sign(env, payload) {
   const sig = await crypto.subtle.sign('HMAC', await key(env), enc.encode(data));
   return data + '.' + b64u(sig);
 }
-async function verify(env, header) {
+async function verify(env, header, allowAdmin) {
   if (!header || !header.startsWith('Bearer ')) return null;
   const [data, sig] = header.slice(7).split('.');
   if (!data || !sig) return null;
   const ok = await crypto.subtle.verify('HMAC', await key(env), unb64u(sig), enc.encode(data));
   if (!ok) return null;
   const p = JSON.parse(new TextDecoder().decode(unb64u(data)));
+  if (p.type === 'admin' && !allowAdmin) return null;   // admin sessions can't play, player sessions can't admin
   return p.exp > Date.now() ? p : null;
+}
+
+/* =====================================================================================
+ * Site extras: LIVE status, offer click counts, admin panel, Bonus Hunt predictions, Crash.
+ * Extra settings (all optional; a feature stays off until its settings are there):
+ *   TWITCH_LIVE_CLIENT_ID text    Client ID of a second, "Confidential" Twitch app used only for the LIVE check
+ *                                 (the login app is "Public" and has no secret). Defaults to TWITCH_CLIENT_ID.
+ *   TWITCH_CLIENT_SECRET  secret  that app's Client Secret, used to check if the stream is live
+ *   TWITCH_CHANNEL        text    channel to check (default: oscolderst)
+ *   DISCORD_CLIENT_ID     text    Discord application ID used for the admin login
+ *   ADMIN_DISCORD_IDS     text    Discord user IDs allowed in the admin panel, comma separated
+ *   GITHUB_TOKEN          secret  GitHub fine-grained token with "Contents: read and write" on the site repo
+ *   GITHUB_REPO           text    default oscolderst/oscolderst.github.io (branch main)
+ * ===================================================================================== */
+const OFFERS_PATH = 'data/offers.json';
+const OFFER_ICONS = ['gift', 'spins', 'ball', 'card', 'layers', 'repeat', 'slot', 'clock', 'calendar', 'users', 'percent', 'star', 'cash'];
+const OFFER_PAYMENTS = ['visa', 'mastercard', 'applepay', 'googlepay', 'skrill', 'neteller', 'paysafecard', 'mbway', 'multibanco', 'bank', 'revolut', 'n26', 'wise', 'payshop', 'btc', 'eth', 'usdt', 'usdc', 'ltc'];
+const CRASH_K = 0.00006;          // multiplier = e^(K × ms): 2× after ~11.6 s, 10× after ~38 s
+const CRASH_COUNTDOWN = 1500;     // ms before the rocket starts
+const CRASH_MAX = 1000;
+
+let extrasReady = false;
+async function setupExtras(env) {
+  if (extrasReady) return;
+  await env.DB.batch([
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS clicks (day TEXT, offer TEXT, n INTEGER, PRIMARY KEY (day, offer))'),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT, exp INTEGER)'),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS predictions (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, opt_a TEXT, opt_b TEXT, status TEXT, winner INTEGER, created INTEGER, closed INTEGER)"),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS pred_entries (pred_id INTEGER, user TEXT, name TEXT, option INTEGER, amount INTEGER, payout INTEGER DEFAULT 0, paid INTEGER DEFAULT 0, ts INTEGER, PRIMARY KEY (pred_id, user))'),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS crash (user TEXT PRIMARY KEY, bet_id INTEGER, bet INTEGER, crash REAL, start INTEGER, auto REAL)')
+  ]);
+  extrasReady = true;
+}
+async function kvGet(env, k) { const r = await env.DB.prepare('SELECT v, exp FROM kv WHERE k = ?').bind(k).first(); return r && r.exp > Date.now() ? JSON.parse(r.v) : null; }
+function kvSet(env, k, v, ttlMs) { return env.DB.prepare('INSERT INTO kv (k, v, exp) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, exp = excluded.exp').bind(k, JSON.stringify(v), Date.now() + ttlMs).run(); }
+const today = () => new Date().toISOString().slice(0, 10);
+
+/* Routes handled before the player login check. Returns a Response or null. */
+async function handleExtras(req, env, path, json, limits) {
+  await setupExtras(env);
+
+  /* ---- is the stream live? (cached for a minute) ---- */
+  if (path === '/live' && req.method === 'GET') {
+    if (!env.TWITCH_CLIENT_SECRET) return json({ live: false, configured: false });
+    let live = await kvGet(env, 'live');
+    if (!live) {
+      live = { live: false };
+      const token = await twitchAppToken(env);
+      if (token) {
+        const ch = env.TWITCH_CHANNEL || 'oscolderst';
+        const r = await fetch('https://api.twitch.tv/helix/streams?user_login=' + encodeURIComponent(ch), { headers: { 'Client-Id': liveClientId(env), Authorization: 'Bearer ' + token } });
+        if (r.ok) { const s = ((await r.json()).data || [])[0]; if (s) live = { live: true, title: s.title, game: s.game_name, viewers: s.viewer_count, since: s.started_at }; }
+        if (r.status === 401) await kvSet(env, 'twitch_token', null, 0);
+      }
+      live.channel = env.TWITCH_CHANNEL || 'oscolderst';
+      await kvSet(env, 'live', live, 60000);
+    }
+    return json(live);
+  }
+
+  /* ---- count a click on an offer (anonymous, one number per offer per day) ---- */
+  if (path === '/click' && req.method === 'POST') {
+    const body = await req.text().then(t => { try { return JSON.parse(t); } catch (e) { return {}; } });
+    const offer = typeof body.offer === 'string' ? body.offer : '';
+    if (!/^[a-z0-9-]{1,40}$/.test(offer)) return json({ error: 'bad_request' }, 400);
+    await env.DB.prepare('INSERT INTO clicks (day, offer, n) VALUES (?, ?, 1) ON CONFLICT(day, offer) DO UPDATE SET n = n + 1').bind(today(), offer).run();
+    return json({ ok: true });
+  }
+
+  /* ---- predictions: the current one, with pools (and my entry when logged in) ---- */
+  if (path === '/predictions' && req.method === 'GET') {
+    const user = await verify(env, req.headers.get('Authorization'));
+    return json({ prediction: await currentPrediction(env, user, limits), limits });
+  }
+
+  /* ---- admin login with Discord ---- */
+  if (path === '/admin/session' && req.method === 'POST') {
+    if (!env.DISCORD_CLIENT_ID || !env.ADMIN_DISCORD_IDS) return json({ error: 'admin_not_configured' }, 503);
+    const body = await req.json().catch(() => ({}));
+    if (typeof body.access_token !== 'string') return json({ error: 'bad_request' }, 400);
+    const r = await fetch('https://discord.com/api/v10/oauth2/@me', { headers: { Authorization: 'Bearer ' + body.access_token } });
+    if (!r.ok) return json({ error: 'discord_login_failed' }, 401);
+    const d = await r.json();
+    if (!d.application || d.application.id !== env.DISCORD_CLIENT_ID || !d.user) return json({ error: 'discord_login_failed' }, 401);
+    if (!adminIds(env).includes(d.user.id)) return json({ error: 'not_admin', id: d.user.id }, 403);
+    const session = await sign(env, { type: 'admin', id: d.user.id, name: d.user.global_name || d.user.username, exp: Date.now() + 12 * 3600e3 });
+    return json({ session, name: d.user.global_name || d.user.username });
+  }
+
+  if (path.startsWith('/admin/')) {
+    const admin = await verifyAdmin(env, req.headers.get('Authorization'));
+    if (!admin) return json({ error: 'unauthorized' }, 401);
+    const body = req.method === 'POST' ? await req.json().catch(() => ({})) : {};
+
+    if (path === '/admin/me') return json({ name: admin.name, github: !!env.GITHUB_TOKEN, live: !!env.TWITCH_CLIENT_SECRET });
+
+    if (path === '/admin/offers' && req.method === 'GET') {
+      const f = await gh(env, 'GET', OFFERS_PATH);
+      if (!f.ok) return json({ error: 'github', status: f.status }, 502);
+      const d = await f.json();
+      return json({ sha: d.sha, data: JSON.parse(b64decode(d.content)) });
+    }
+    if (path === '/admin/offers/save' && req.method === 'POST') {
+      const clean = cleanOffers(body.offers);
+      if (clean.error) return json({ error: 'invalid', detail: clean.error }, 400);
+      const content = JSON.stringify({ offers: clean.offers }, null, 2) + '\n';
+      const r = await gh(env, 'PUT', OFFERS_PATH, { message: 'Update offers (admin: ' + admin.name + ')', content: b64encode(content), sha: body.sha });
+      if (r.status === 409 || r.status === 422) return json({ error: 'conflict' }, 409);
+      if (!r.ok) return json({ error: 'github', status: r.status }, 502);
+      return json({ ok: true, sha: (await r.json()).content.sha });
+    }
+    if (path === '/admin/image' && req.method === 'POST') {
+      const data = typeof body.data === 'string' ? body.data.replace(/^data:[^,]+,/, '') : '';
+      let bytes; try { bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0)); } catch (e) { return json({ error: 'bad_image' }, 400); }
+      const ext = sniffImage(bytes);
+      if (!ext) return json({ error: 'bad_image' }, 400);
+      if (bytes.length > 1.5 * 1024 * 1024) return json({ error: 'too_big' }, 400);
+      const slug = String(body.name || 'offer').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'offer';
+      const file = 'assets/img/offers/' + slug + '-' + Date.now().toString(36) + '.' + ext;
+      const r = await gh(env, 'PUT', file, { message: 'Add offer image ' + slug + ' (admin: ' + admin.name + ')', content: data });
+      if (!r.ok) return json({ error: 'github', status: r.status }, 502);
+      return json({ path: '/' + file });
+    }
+    if (path === '/admin/clicks' && req.method === 'GET') {
+      const since = new Date(Date.now() - 29 * 864e5).toISOString().slice(0, 10), week = new Date(Date.now() - 6 * 864e5).toISOString().slice(0, 10);
+      const rows = (await env.DB.prepare('SELECT offer, SUM(n) AS total, SUM(CASE WHEN day >= ? THEN n ELSE 0 END) AS d30, SUM(CASE WHEN day >= ? THEN n ELSE 0 END) AS d7, SUM(CASE WHEN day = ? THEN n ELSE 0 END) AS d1 FROM clicks GROUP BY offer ORDER BY d30 DESC')
+        .bind(since, week, today()).all()).results;
+      const daily = (await env.DB.prepare('SELECT day, SUM(n) AS n FROM clicks WHERE day >= ? GROUP BY day ORDER BY day').bind(since).all()).results;
+      return json({ offers: rows, daily });
+    }
+    if (path === '/admin/predictions' && req.method === 'GET') {
+      const list = (await env.DB.prepare('SELECT * FROM predictions ORDER BY id DESC LIMIT 10').all()).results;
+      for (const p of list) {
+        const s = await env.DB.prepare('SELECT option, COUNT(*) AS c, SUM(amount) AS a, SUM(CASE WHEN paid = 0 THEN 1 ELSE 0 END) AS unpaid FROM pred_entries WHERE pred_id = ? GROUP BY option').bind(p.id).all();
+        p.pools = [0, 0]; p.counts = [0, 0]; p.unpaid = 0;
+        for (const r of s.results) { p.pools[r.option] = r.a; p.counts[r.option] = r.c; p.unpaid += r.unpaid; }
+      }
+      return json({ predictions: list });
+    }
+    if (path === '/admin/predictions/create' && req.method === 'POST') {
+      const title = String(body.title || '').trim().slice(0, 120), a = String(body.a || '').trim().slice(0, 40), b = String(body.b || '').trim().slice(0, 40);
+      if (!title || !a || !b) return json({ error: 'bad_request' }, 400);
+      const busy = await env.DB.prepare("SELECT id FROM predictions WHERE status IN ('open', 'locked') LIMIT 1").first();
+      if (busy) return json({ error: 'one_at_a_time' }, 409);
+      await env.DB.prepare("INSERT INTO predictions (title, opt_a, opt_b, status, created) VALUES (?, ?, ?, 'open', ?)").bind(title, a, b, Date.now()).run();
+      return json({ ok: true });
+    }
+    const pid = Number(body.id);
+    if (path.startsWith('/admin/predictions/') && req.method === 'POST') {
+      const p = await env.DB.prepare('SELECT * FROM predictions WHERE id = ?').bind(pid).first();
+      if (!p) return json({ error: 'not_found' }, 404);
+      if (path === '/admin/predictions/lock') {
+        if (p.status !== 'open') return json({ error: 'not_open' }, 409);
+        await env.DB.prepare("UPDATE predictions SET status = 'locked', closed = ? WHERE id = ?").bind(Date.now(), pid).run();
+        return json({ ok: true });
+      }
+      if (path === '/admin/predictions/resolve' || path === '/admin/predictions/cancel') {
+        if (p.status !== 'open' && p.status !== 'locked') return json({ error: 'already_closed' }, 409);
+        const cancel = path.endsWith('cancel'), winner = Number(body.winner);
+        if (!cancel && winner !== 0 && winner !== 1) return json({ error: 'bad_request' }, 400);
+        await env.DB.prepare('UPDATE predictions SET status = ?, winner = ?, closed = COALESCE(closed, ?) WHERE id = ?').bind(cancel ? 'cancelled' : 'resolved', cancel ? null : winner, Date.now(), pid).run();
+        return json(await payPrediction(env, pid));
+      }
+      if (path === '/admin/predictions/payout') return json(await payPrediction(env, pid));
+    }
+    return json({ error: 'not_found' }, 404);
+  }
+  return null;
+}
+
+/* Routes for logged-in players. Returns a Response or null. */
+async function handlePlayerExtras(req, env, path, json, limits, user) {
+  if (path === '/predictions/bet' && req.method === 'POST') {
+    const body = await req.json().catch(() => ({}));
+    const id = Number(body.id), option = Number(body.option), amount = Number(body.amount);
+    if ((option !== 0 && option !== 1) || !Number.isInteger(amount) || amount < limits.min || amount > limits.max) return json({ error: 'bad_bet', limits }, 400);
+    if (!(await lock(env, user.login))) return json({ error: 'busy' }, 429);
+    try {
+      const p = await env.DB.prepare('SELECT * FROM predictions WHERE id = ?').bind(id).first();
+      if (!p || p.status !== 'open') return json({ error: 'prediction_closed' }, 409);
+      const mine = await env.DB.prepare('SELECT * FROM pred_entries WHERE pred_id = ? AND user = ?').bind(id, user.login).first();
+      if (mine && mine.option !== option) return json({ error: 'other_side' }, 409);
+      if (mine && mine.amount + amount > limits.max) return json({ error: 'bad_bet', limits }, 400);
+      const balance = await getPoints(env, user.login);
+      if (balance < amount) return json({ error: 'not_enough_points', balance }, 403);
+      const debit = await addPoints(env, user.login, -amount);
+      if (!debit.ok) return json({ error: 'points_error' }, 502);
+      await env.DB.prepare('INSERT INTO pred_entries (pred_id, user, name, option, amount, ts) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(pred_id, user) DO UPDATE SET amount = amount + excluded.amount')
+        .bind(id, user.login, user.name, option, amount, Date.now()).run();
+      return json({ prediction: await currentPrediction(env, user, limits), balance: debit.balance });
+    } finally { await unlock(env, user.login); }
+  }
+
+  if (path.startsWith('/crash/') && req.method === 'POST') {
+    const body = await req.json().catch(() => ({}));
+    if (!(await lock(env, user.login))) return json({ error: 'busy' }, 429);
+    try {
+      let g = await getCrash(env, user.login);
+      if (path === '/crash/start') {
+        if (g) { const r = await crashState(env, user, g, limits); if (!r.done) return json({ error: 'game_active', crash: r }, 409); }
+        const bet = Number(body.bet), auto = body.auto == null || body.auto === '' ? null : Math.floor(Number(body.auto) * 100) / 100;
+        if (!Number.isInteger(bet) || bet < limits.min || bet > limits.max) return json({ error: 'bad_bet', limits }, 400);
+        if (auto != null && !(auto >= 1.01 && auto <= CRASH_MAX)) return json({ error: 'bad_params' }, 400);
+        const wagered = await wageredToday(env, user.login);
+        if (limits.daily && wagered + bet > limits.daily) return json({ error: 'daily_limit', limits: { ...limits, wageredToday: wagered } }, 403);
+        const balance = await getPoints(env, user.login);
+        if (balance < bet) return json({ error: 'not_enough_points', balance }, 403);
+        const debit = await addPoints(env, user.login, -bet);
+        if (!debit.ok) return json({ error: 'points_error' }, 502);
+        // Fair crash point: P(crash ≥ x) = 1/x
+        const u = (randInt(0x100000000) + 0.5) / 0x100000000;
+        const crash = Math.min(CRASH_MAX, Math.max(1, Math.floor(100 / (1 - u)) / 100));
+        const start = Date.now() + CRASH_COUNTDOWN;
+        const row = await env.DB.prepare('INSERT INTO bets (user, name, game, bet, payout, mult, detail, status, ts) VALUES (?, ?, ?, ?, 0, 0, ?, ?, ?)')
+          .bind(user.login, user.name, 'crash', bet, JSON.stringify({ auto }), 'active', Date.now()).run();
+        g = { user: user.login, bet_id: row.meta.last_row_id, bet, crash, start, auto };
+        await env.DB.prepare('INSERT INTO crash (user, bet_id, bet, crash, start, auto) VALUES (?, ?, ?, ?, ?, ?)').bind(g.user, g.bet_id, bet, crash, start, auto).run();
+        return json({ crash: crashView(g, Date.now()), balance: debit.balance, wageredToday: wagered + bet });
+      }
+      if (!g) return json({ error: 'no_game' }, 404);
+      if (path === '/crash/state') return json(await crashState(env, user, g, limits));
+      if (path === '/crash/cashout') {
+        const now = Date.now();
+        const r = await crashState(env, user, g, limits, now);
+        if (r.done) return json(r);                       // already crashed (or auto cashed out)
+        if (now < g.start) return json({ error: 'not_started' }, 400);
+        return json(await settleCrash(env, user, g, limits, crashMultAt(now - g.start)));
+      }
+      return json({ error: 'not_found' }, 404);
+    } finally { await unlock(env, user.login); }
+  }
+  return null;
+}
+
+/* ---------- predictions ---------- */
+async function currentPrediction(env, user, limits) {
+  let p = await env.DB.prepare("SELECT * FROM predictions WHERE status IN ('open', 'locked') ORDER BY id DESC LIMIT 1").first();
+  if (!p) p = await env.DB.prepare("SELECT * FROM predictions WHERE status IN ('resolved', 'cancelled') AND closed > ? ORDER BY id DESC LIMIT 1").bind(Date.now() - 3 * 864e5).first();
+  if (!p) return null;
+  const s = await env.DB.prepare('SELECT option, COUNT(*) AS c, SUM(amount) AS a FROM pred_entries WHERE pred_id = ? GROUP BY option').bind(p.id).all();
+  const pools = [0, 0], counts = [0, 0];
+  for (const r of s.results) { pools[r.option] = r.a; counts[r.option] = r.c; }
+  let mine = null;
+  if (user && user.login && user.type !== 'admin') {
+    const m = await env.DB.prepare('SELECT option, amount, payout, paid FROM pred_entries WHERE pred_id = ? AND user = ?').bind(p.id, user.login).first();
+    if (m) mine = m;
+  }
+  return { id: p.id, title: p.title, options: [p.opt_a, p.opt_b], status: p.status, winner: p.winner, pools, counts, mine, created: p.created };
+}
+/* Pays (or refunds) up to 20 entries per call; the admin panel calls again until none are left. */
+async function payPrediction(env, pid) {
+  const p = await env.DB.prepare('SELECT * FROM predictions WHERE id = ?').bind(pid).first();
+  if (!p || (p.status !== 'resolved' && p.status !== 'cancelled')) return { error: 'not_closed' };
+  const s = await env.DB.prepare('SELECT option, SUM(amount) AS a FROM pred_entries WHERE pred_id = ? GROUP BY option').bind(pid).all();
+  const pools = [0, 0]; for (const r of s.results) pools[r.option] = r.a;
+  const total = pools[0] + pools[1], refund = p.status === 'cancelled' || !pools[p.winner];
+  const batch = (await env.DB.prepare('SELECT * FROM pred_entries WHERE pred_id = ? AND paid = 0 LIMIT 20').bind(pid).all()).results;
+  let failed = 0;
+  for (const e of batch) {
+    const payout = refund ? e.amount : e.option === p.winner ? payFor(e.amount, total / pools[p.winner]) : 0;
+    if (payout > 0) { const c = await addPoints(env, e.user, payout); if (!c.ok) { failed++; continue; } }
+    await env.DB.batch([
+      env.DB.prepare('UPDATE pred_entries SET paid = 1, payout = ? WHERE pred_id = ? AND user = ?').bind(payout, pid, e.user),
+      env.DB.prepare("INSERT INTO bets (user, name, game, bet, payout, mult, detail, status, ts) VALUES (?, ?, 'prediction', ?, ?, ?, ?, 'ok', ?)")
+        .bind(e.user, e.name, e.amount, payout, round4(payout / e.amount), JSON.stringify({ title: p.title, pick: e.option === 0 ? p.opt_a : p.opt_b, outcome: refund ? 'refund' : e.option === p.winner ? 'won' : 'lost' }), Date.now())
+    ]);
+  }
+  const left = await env.DB.prepare('SELECT COUNT(*) AS c FROM pred_entries WHERE pred_id = ? AND paid = 0').bind(pid).first();
+  return { ok: true, paid: batch.length - failed, failed, remaining: left.c };
+}
+
+/* ---------- crash ---------- */
+function crashMultAt(ms) { return ms <= 0 ? 1 : Math.floor(Math.exp(CRASH_K * ms) * 100) / 100; }
+function crashTimeFor(mult) { return Math.log(mult) / CRASH_K; }
+function crashView(g, now) { return { bet: g.bet, auto: g.auto, startsIn: Math.max(0, g.start - now), elapsed: Math.max(0, now - g.start), k: CRASH_K }; }
+async function getCrash(env, login) {
+  const r = await env.DB.prepare('SELECT * FROM crash WHERE user = ?').bind(login).first();
+  return r ? { user: r.user, bet_id: r.bet_id, bet: r.bet, crash: r.crash, start: r.start, auto: r.auto } : null;
+}
+/* Works out where a round is now: still flying, auto-cashed or crashed (settling it when it ended). */
+async function crashState(env, user, g, limits, now) {
+  now = now || Date.now();
+  const t = now - g.start;
+  // Auto cash-out wins when the round reaches it (a tie with the crash point counts as reached, which keeps the odds exactly fair).
+  if (g.auto && g.auto <= g.crash && t >= crashTimeFor(g.auto)) return settleCrash(env, user, g, limits, g.auto);
+  if (t >= crashTimeFor(g.crash)) return settleCrash(env, user, g, limits, null);
+  return { done: false, crash: crashView(g, now), mult: crashMultAt(t) };
+}
+async function settleCrash(env, user, g, limits, cashedAt) {
+  const payout = cashedAt ? Math.min(payFor(g.bet, cashedAt), limits.maxWin) : 0;
+  let status = 'ok', balance = null;
+  if (payout > 0) {
+    let c = await addPoints(env, user.login, payout);
+    if (!c.ok) c = await addPoints(env, user.login, payout);
+    if (c.ok) balance = c.balance; else status = 'payout_failed';
+  }
+  await env.DB.batch([
+    env.DB.prepare('UPDATE bets SET payout = ?, mult = ?, detail = ?, status = ?, ts = ? WHERE id = ?').bind(payout, cashedAt || 0, JSON.stringify({ crash: g.crash, cashout: cashedAt, auto: g.auto }), status, Date.now(), g.bet_id),
+    env.DB.prepare('DELETE FROM crash WHERE user = ?').bind(g.user)
+  ]);
+  if (status !== 'ok') return { done: true, error: 'payout_failed', payout };
+  return { done: true, crashPoint: g.crash, cashedAt, payout, profit: payout - g.bet, bet: g.bet, balance };
+}
+
+/* ---------- Twitch app token (for the LIVE check) ---------- */
+function liveClientId(env) { return env.TWITCH_LIVE_CLIENT_ID || env.TWITCH_CLIENT_ID; }
+async function twitchAppToken(env) {
+  let t = await kvGet(env, 'twitch_token');
+  if (t) return t;
+  const r = await fetch('https://id.twitch.tv/oauth2/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: 'client_id=' + encodeURIComponent(liveClientId(env)) + '&client_secret=' + encodeURIComponent(env.TWITCH_CLIENT_SECRET) + '&grant_type=client_credentials' });
+  if (!r.ok) return null;
+  const d = await r.json();
+  await kvSet(env, 'twitch_token', d.access_token, Math.max(60, (d.expires_in || 3600) - 300) * 1000);
+  return d.access_token;
+}
+
+/* ---------- admin helpers ---------- */
+function adminIds(env) { return String(env.ADMIN_DISCORD_IDS || '').split(/[\s,]+/).filter(Boolean); }
+async function verifyAdmin(env, header) {
+  const p = await verify(env, header, true);
+  return p && p.type === 'admin' && adminIds(env).includes(p.id) ? p : null;
+}
+function gh(env, method, file, body) {
+  const repo = env.GITHUB_REPO || 'oscolderst/oscolderst.github.io';
+  const url = 'https://api.github.com/repos/' + repo + '/contents/' + file + (method === 'GET' ? '?ref=main' : '');
+  return fetch(url, { method, headers: { Authorization: 'Bearer ' + env.GITHUB_TOKEN, Accept: 'application/vnd.github+json', 'User-Agent': 'oscolderst-admin', 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify({ ...body, branch: 'main' }) : undefined });
+}
+function b64encode(str) { const bytes = new TextEncoder().encode(str); let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); }
+function b64decode(b64) { return new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/\s/g, '')), c => c.charCodeAt(0))); }
+function sniffImage(b) {
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return 'png';
+  if (b[0] === 0xff && b[1] === 0xd8) return 'jpg';
+  if (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return 'webp';
+  return null;
+}
+/* Keeps only the fields the site understands, with sane lengths, so a bad save can't break the page. */
+function cleanOffers(list) {
+  if (!Array.isArray(list) || list.length > 30) return { error: 'offers must be a list of at most 30' };
+  const str = (v, max) => String(v == null ? '' : v).trim().slice(0, max);
+  const ids = new Set(), out = [];
+  for (const o of list) {
+    const id = str(o.id, 40).toLowerCase();
+    if (!/^[a-z0-9-]{1,40}$/.test(id)) return { error: 'offer id must be lowercase letters, numbers and dashes: ' + id };
+    if (ids.has(id)) return { error: 'two offers have the id ' + id };
+    ids.add(id);
+    const link = str(o.link, 500), image = str(o.image, 300);
+    if (!/^https:\/\//.test(link)) return { error: id + ': the link must start with https://' };
+    if (!/^(\/assets\/img\/[\w\-/.]+|https:\/\/\S+)$/.test(image)) return { error: id + ': invalid image' };
+    const glow = str(o.glow, 20);
+    const rows = (Array.isArray(o.rows) ? o.rows : []).slice(0, 8).map(r => {
+      const row = { icon: OFFER_ICONS.includes(r.icon) ? r.icon : 'gift', label: str(r.label, 40), value: str(r.value, 60) };
+      if (r.free) row.free = true;
+      return row;
+    }).filter(r => r.label || r.value);
+    let extra = null;
+    if (o.extra && Array.isArray(o.extra.items)) {
+      const items = o.extra.items.slice(0, 10).map(i => ({ b: str(i.b, 80), t: str(i.t, 300) })).filter(i => i.b || i.t);
+      if (items.length) extra = { title: str(o.extra.title, 60), items };
+    }
+    out.push({ id, name: str(o.name, 40) || id, image, badge: str(o.badge, 12), glow: /^\d{1,3},\s*\d{1,3},\s*\d{1,3}$/.test(glow) ? glow : '',
+      tagline: str(o.tagline, 80), bigLabel: str(o.bigLabel, 30), big: str(o.big, 16), code: str(o.code, 30), rows,
+      payments: [...new Set((Array.isArray(o.payments) ? o.payments : []).filter(p => OFFER_PAYMENTS.includes(p)))], link, extra, fine: str(o.fine, 120) });
+  }
+  return { offers: out };
 }

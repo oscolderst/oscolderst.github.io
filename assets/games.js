@@ -44,7 +44,7 @@
   }
   function reduceMotion(){ return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches; }
   var EDGE = 0;   // no house edge
-  var GAME_NAMES = {coinflip:'Coinflip', dice:'Dice', plinko:'Plinko', mines:'Mines', blackjack:'Blackjack'};
+  var GAME_NAMES = {coinflip:'Coinflip', dice:'Dice', plinko:'Plinko', mines:'Mines', blackjack:'Blackjack', crash:'Crash', prediction:'Prediction'};
 
   /* Same tables as the Worker (the Worker is the one that pays). */
   var PLINKO = {"8":{"low":[3.05,2.12,1.43,0.9,0.5,0.9,1.43,2.12,3.05],"medium":[4.45,2.64,1.51,0.82,0.4,0.82,1.51,2.64,4.45],"high":[7.79,3.67,1.65,0.67,0.2,0.67,1.65,3.67,7.79]},"12":{"low":[4.6,3.37,2.44,1.74,1.2,0.8,0.5,0.8,1.2,1.74,2.44,3.37,4.6],"medium":[8.7,5.33,3.26,1.98,1.18,0.7,0.4,0.7,1.18,1.98,3.26,5.33,8.7],"high":[21.4,10.3,5.02,2.4,1.12,0.5,0.2,0.5,1.12,2.4,5.02,10.3,21.4]},"16":{"low":[6.89,5.15,3.83,2.83,2.08,1.51,1.07,0.74,0.5,0.74,1.07,1.51,2.08,2.83,3.83,5.15,6.89],"medium":[17.6,10.8,6.73,4.16,2.58,1.6,1.0,0.62,0.4,0.62,1.0,1.6,2.58,4.16,6.73,10.8,17.6],"high":[62.2,30.3,14.8,7.22,3.52,1.71,0.83,0.4,0.2,0.4,0.83,1.71,3.52,7.22,14.8,30.3,62.2]}};
@@ -70,7 +70,9 @@
 
   /* ---------- demo backend (preview only, nothing leaves the browser) ---------- */
   if(demo){
-    var dm = {balance:25000, history:[], wagered:0, limits:{min:10, max:5000, daily:0, maxWin:500000}, mines:null};
+    var dm = {balance:25000, history:[], wagered:0, limits:{min:10, max:5000, daily:0, maxWin:500000}, mines:null,
+      pred:{id:1, title:'Will tonight\u2019s bonus hunt finish above 100x?', options:['Above 100x', 'Below 100x'], status:/gamesdemo=locked/.test(location.search) ? 'locked' : 'open', winner:null, pools:[42500, 31200], counts:[18, 11], mine:null}};
+    var demoPred = function(){ return /gamesdemo=nopred/.test(location.search) ? null : JSON.parse(JSON.stringify(dm.pred)); };
     var others = [
       {name:'LuckyLuke', game:'plinko', bet:500, payout:10350, mult:20.7, ts:Date.now() - 90000},
       {name:'spinqueen', game:'mines', bet:1000, payout:0, mult:0, ts:Date.now() - 300000},
@@ -124,6 +126,30 @@
             dm.balance += payout - body.bet; dm.wagered += body.bet;
             record(body.game, body.bet, payout, win ? mult : 0, detail);
             return res({win:win, mult:mult, payout:payout, profit:payout - body.bet, stake:body.bet, result:detail, balance:dm.balance, wageredToday:dm.wagered});
+          }
+          if(path === '/predictions') return res({prediction:demoPred(), limits:dm.limits});
+          if(path === '/predictions/bet'){
+            var P = dm.pred;
+            if(P.status !== 'open') return rej(err('prediction_closed'));
+            if(P.mine && P.mine.option !== body.option) return rej(err('other_side'));
+            if(body.amount > dm.balance) return rej(err('not_enough_points'));
+            dm.balance -= body.amount; P.pools[body.option] += body.amount; if(!P.mine){ P.counts[body.option]++; P.mine = {option:body.option, amount:0, payout:0}; } P.mine.amount += body.amount;
+            return res({prediction:demoPred(), balance:dm.balance});
+          }
+          if(path === '/crash/start'){
+            if(body.bet > dm.balance) return rej(err('not_enough_points'));
+            var u = Math.random(); dm.balance -= body.bet;
+            dm.crash = {bet:body.bet, auto:body.auto, crash:Math.min(1000, Math.max(1, Math.floor(100 / (1 - u)) / 100)), start:Date.now() + 1500};
+            return res({crash:{bet:body.bet, auto:body.auto, startsIn:1500, elapsed:0, k:0.00006}, balance:dm.balance});
+          }
+          if(path === '/crash/state' || path === '/crash/cashout'){
+            var C = dm.crash; if(!C) return rej(err('no_game'));
+            var t = Date.now() - C.start, ct = Math.log(C.crash) / 0.00006;
+            var fin = function(at){ var pay = at ? Math.floor(C.bet * at + 1e-7) : 0; dm.balance += pay; dm.crash = null; record('crash', C.bet, pay, at || 0, {crash:C.crash, cashout:at, auto:C.auto}); return res({done:true, crashPoint:C.crash, cashedAt:at, payout:pay, profit:pay - C.bet, bet:C.bet, balance:dm.balance}); };
+            if(C.auto && C.auto <= C.crash && t >= Math.log(C.auto) / 0.00006) return fin(C.auto);
+            if(t >= ct) return fin(null);
+            if(path === '/crash/cashout'){ if(t < 0) return rej(err('not_started')); return fin(Math.floor(Math.exp(0.00006 * t) * 100) / 100); }
+            return res({done:false, mult:Math.floor(Math.exp(0.00006 * Math.max(0, t)) * 100) / 100});
           }
           if(path.indexOf('/blackjack/') === 0){
             var act = path.slice(11), G = dm.bj;
@@ -202,7 +228,7 @@
     }).catch(function(){ state.notice = 'Twitch login failed, please try again.'; });
   }
   function logout(){ ls(STORE, null); clearUser(); notifyAuth(false); }
-  function clearUser(){ state.me = null; state.meError = ''; state.minesGame = null; state.bjGame = null; render(); }
+  function clearUser(){ state.me = null; state.meError = ''; state.minesGame = null; state.bjGame = null; state.crashGame = null; render(); }
   function notifyAuth(on){ try{ window.dispatchEvent(new CustomEvent('oscolderst:auth', {detail:{loggedIn:on}})); }catch(e){} }
   function notifyPoints(v){ try{ window.dispatchEvent(new CustomEvent('oscolderst:points', {detail:{balance:v}})); }catch(e){} }
   // logged out from the top bar
@@ -222,6 +248,11 @@
     minesBoard:null,        // last finished board {layout, revealed, hit}
     bjGame:null,            // active Blackjack hand from the server
     bjFinal:null,           // last finished hand
+    crashGame:null,         // running Crash round {bet, auto, localStart, k}
+    crashLast:null,         // last finished round
+    crashAuto:'',           // auto cash-out target the player typed
+    prediction:null,        // current Bonus Hunt prediction
+    predPick:null, predLoaded:false,
     busy:false,
     notice:'',
     pointsName:'points'
@@ -235,8 +266,9 @@
     if(saved.risk && PLINKO[12][saved.risk]) state.risk = saved.risk;
     if([1, 5, 10, 25].indexOf(saved.balls) > -1) state.balls = saved.balls;
     if(saved.minesCount >= 1 && saved.minesCount <= 24) state.minesCount = saved.minesCount;
+    if(typeof saved.crashAuto === 'string') state.crashAuto = saved.crashAuto;
   }
-  function savePrefs(){ ls(STORE + '_prefs', {game:state.game, bet:state.bet, target:state.target, rows:state.rows, risk:state.risk, balls:state.balls, minesCount:state.minesCount}); }
+  function savePrefs(){ ls(STORE + '_prefs', {game:state.game, bet:state.bet, target:state.target, rows:state.rows, risk:state.risk, balls:state.balls, minesCount:state.minesCount, crashAuto:state.crashAuto}); }
 
   function limits(){ return (state.me && state.me.limits) || state.feed.limits || {min:10, max:5000, daily:0}; }
 
@@ -247,6 +279,8 @@
     dice:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1.2" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></svg>',
     plinko:'<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.6"/><circle cx="8" cy="10" r="1.6"/><circle cx="16" cy="10" r="1.6"/><circle cx="4" cy="15" r="1.6"/><circle cx="12" cy="15" r="1.6"/><circle cx="20" cy="15" r="1.6"/><rect x="3" y="19" width="18" height="2" rx="1"/></svg>',
     mines:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="6"/><path d="M12 3v3M12 20v1M4 13H3M21 13h-1M6.3 7.3l-1.4-1.4M19.1 5.9l-1.4 1.4"/></svg>',
+    rocket:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21l5-5"/><path d="M3 15l6 6"/><path d="M14.5 4.5C17 2 21 3 21 3s1 4-1.5 6.5L13 16l-5-5z"/><circle cx="15.5" cy="8.5" r="1.3"/></svg>',
+    target:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></svg>',
     cards:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="11" height="15" rx="2"/><path d="M10 4.4 11 3.6a2 2 0 0 1 2.8.3l6.3 8.1a2 2 0 0 1-.3 2.8l-4.4 3.5"/></svg>',
     gem:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12l4 6-10 12L2 9z" fill="#3ddc84"/><path d="M2 9h20M12 21 8 9l4-6 4 6z" fill="none" stroke="#1f8f52" stroke-width="1.2" stroke-linejoin="round"/><path d="M6 3 8 9M18 3l-2 6" stroke="#1f8f52" stroke-width="1.2"/></svg>',
     bomb:'<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="14" r="7" fill="#ff4d5e"/><path d="M15 8.5 17.5 6" stroke="#ff4d5e" stroke-width="2.2" stroke-linecap="round"/><path d="M18.5 5l1.5-1.5M19.5 7.5h2M17 3V1.5" stroke="#ffcf80" stroke-width="1.6" stroke-linecap="round"/><circle cx="8.5" cy="11.5" r="1.8" fill="#ffb3ba"/></svg>'
@@ -256,7 +290,9 @@
     {id:'dice', label:'Dice', icon:ICON.dice},
     {id:'plinko', label:'Plinko', icon:ICON.plinko},
     {id:'mines', label:'Mines', icon:ICON.mines},
-    {id:'blackjack', label:'Blackjack', icon:ICON.cards}
+    {id:'blackjack', label:'Blackjack', icon:ICON.cards},
+    {id:'crash', label:'Crash', icon:ICON.rocket},
+    {id:'predict', label:'Predictions', icon:ICON.target}
   ];
 
   var coinTurns = 0;   // keeps the coin spinning forward between flips
@@ -304,10 +340,10 @@
   function renderTabs(){
     var tabs = el('div', 'gm-tabs'); tabs.setAttribute('role', 'tablist');
     TABS.forEach(function(t){
-      var b = btn('gm-tab' + (state.game === t.id ? ' is-on' : '') + (t.soon ? ' is-soon' : ''), t.icon + '<span>' + t.label + '</span>' + (t.soon ? '<small>Soon</small>' : ((t.id === 'mines' && state.minesGame) || (t.id === 'blackjack' && state.bjGame) ? '<i class="gm-tab-dot" title="Game in progress"></i>' : '')));
+      var b = btn('gm-tab' + (state.game === t.id ? ' is-on' : '') + (t.soon ? ' is-soon' : ''), t.icon + '<span>' + t.label + '</span>' + (t.soon ? '<small>Soon</small>' : ((t.id === 'mines' && state.minesGame) || (t.id === 'blackjack' && state.bjGame) || (t.id === 'crash' && state.crashGame) ? '<i class="gm-tab-dot" title="Game in progress"></i>' : '')));
       b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(state.game === t.id));
       if(t.soon) b.disabled = true;
-      else b.addEventListener('click', function(){ if(state.busy) return; state.game = t.id; savePrefs(); render(); });
+      else b.addEventListener('click', function(){ if(state.busy) return; state.game = t.id; savePrefs(); render(); onTabShown(); });
       tabs.appendChild(b);
     });
     return tabs;
@@ -315,6 +351,7 @@
 
   /* ---------- board ---------- */
   function renderBoard(){
+    if(state.game === 'predict') return renderPredictBoard();
     var board = el('div', 'gm-board');
     var stage = el('div', 'gm-stage gm-stage--' + state.game);
     var controls = el('div', 'gm-controls');
@@ -323,10 +360,22 @@
     else if(g === 'dice') renderDiceStage(stage);
     else if(g === 'plinko') renderPlinkoStage(stage);
     else if(g === 'mines') renderMinesStage(stage);
+    else if(g === 'crash') renderCrashStage(stage);
     else renderBJStage(stage);
 
-    var activeMines = g === 'mines' && state.minesGame, activeBJ = g === 'blackjack' && state.bjGame;
-    controls.appendChild(betInput(activeMines ? state.minesGame.bet : activeBJ ? state.bjGame.bet : null));
+    var activeMines = g === 'mines' && state.minesGame, activeBJ = g === 'blackjack' && state.bjGame, activeCrash = g === 'crash' && state.crashGame;
+    controls.appendChild(betInput(activeMines ? state.minesGame.bet : activeBJ ? state.bjGame.bet : activeCrash ? state.crashGame.bet : null));
+    if(g === 'crash'){
+      controls.appendChild(el('label', 'gm-label', 'Auto cash out (optional)'));
+      var autoRow = el('div', 'gm-bet');
+      var auto = el('input', 'gm-bet-input gm-auto'); auto.type = 'number'; auto.min = '1.01'; auto.max = '1000'; auto.step = '0.01'; auto.inputMode = 'decimal';
+      auto.placeholder = 'e.g. 2.00'; auto.value = activeCrash ? (state.crashGame.auto || '') : state.crashAuto; auto.disabled = !!activeCrash;
+      auto.setAttribute('aria-label', 'Auto cash out multiplier');
+      auto.addEventListener('input', function(){ state.crashAuto = auto.value; savePrefs(); updateSummary(); });
+      autoRow.appendChild(auto);
+      autoRow.appendChild(el('span', 'gm-auto-x', '×'));
+      controls.appendChild(autoRow);
+    }
 
     if(g === 'coinflip'){
       controls.appendChild(el('label', 'gm-label', 'Pick a side'));
@@ -396,6 +445,7 @@
     if(!state.me){ play.textContent = 'Log in with Twitch to play'; play.addEventListener('click', login); }
     else if(g === 'mines'){ play.addEventListener('click', activeMines ? minesCashout : minesStart); }
     else if(g === 'blackjack'){ play.addEventListener('click', bjDeal); }
+    else if(g === 'crash'){ play.addEventListener('click', function(){ if(state.crashGame) crashCashout(); else crashStart(); }); }
     else play.addEventListener('click', doPlay);
     controls.appendChild(play);
     var msg = el('p', 'gm-msg'); msg.setAttribute('role', 'status'); msg.setAttribute('aria-live', 'polite');
@@ -442,6 +492,21 @@
       if(state.balls > 1) cell('b', 'Total bet', fmt(b * state.balls));
       else cell('b', 'Lowest', multText(Math.min.apply(null, t)));
       cell('c', 'Max win', fmt(Math.min(payFor(b, top), maxWin) * state.balls));
+    } else if(g === 'crash'){
+      var a = parseFloat(state.crashAuto), cg = state.crashGame;
+      if(cg){
+        cell('a', 'Bet', fmt(cg.bet));
+        cell('b', 'Auto cash out', cg.auto ? cg.auto.toFixed(2) + '×' : 'Off');
+        cell('c', 'Cash out now', fmt(payFor(cg.bet, crashCurrent() || 1)));
+      } else if(a >= 1.01){
+        cell('a', 'Win chance', (Math.round(10000 / a) / 100) + '%');
+        cell('b', 'Auto cash out', a.toFixed(2) + '×');
+        cell('c', 'Win', fmt(Math.min(payFor(b, a), maxWin)));
+      } else {
+        cell('a', 'Auto cash out', 'Off');
+        cell('b', 'Cash out', 'Any time');
+        cell('c', 'Max multiplier', '1000×');
+      }
     } else if(g === 'blackjack'){
       var bj = state.bjGame;
       if(bj){
@@ -471,6 +536,13 @@
     var p = root.querySelector('.gm-play');
     if(!p || !state.me) return;
     var g = state.game;
+    if(g === 'crash'){
+      var cg = state.crashGame;
+      p.classList.toggle('is-cashout', !!cg);
+      if(!cg){ p.textContent = 'Start'; p.disabled = state.busy; }
+      else { var m = crashCurrent(); p.textContent = m ? 'Cash out ' + fmt(payFor(cg.bet, m)) : 'Starting…'; p.disabled = state.busy || !m; }
+      return;
+    }
     if(g === 'coinflip') p.textContent = 'Flip coin';
     else if(g === 'dice') p.textContent = 'Roll dice';
     else if(g === 'plinko') p.textContent = state.balls > 1 ? 'Drop ' + state.balls + ' balls' : 'Drop ball';
@@ -815,6 +887,245 @@
     setMsg(x.code === 'cannot_double' ? 'You can only double on your first two cards.' : ERRORS[x.code] || 'Something went wrong. Try again.', 'err');
   }
 
+  /* --- crash --- */
+  var crashRaf = null, crashPollTimer = null, crashLastPaint = 0;
+  function crashLocal(v){ return {bet:v.bet, auto:v.auto, k:v.k, localStart:Date.now() + (v.startsIn || 0) - (v.elapsed || 0)}; }
+  function crashCurrent(){
+    var g = state.crashGame; if(!g) return 0;
+    var t = Date.now() - g.localStart;
+    return t < 0 ? 0 : Math.floor(Math.exp(g.k * t) * 100) / 100;
+  }
+  function renderCrashStage(stage){
+    stage.innerHTML = '<div class="gm-crash"><svg class="gm-crash-graph" viewBox="0 0 100 60" preserveAspectRatio="none" aria-hidden="true"><path class="gm-crash-fill"/><path class="gm-crash-line"/></svg><div class="gm-crash-plot"><i class="gm-crash-dot" hidden></i></div>' +
+      '<div class="gm-crash-center"><div class="gm-crash-mult">1.00×</div><div class="gm-crash-sub">Place a bet to start</div></div></div><div class="gm-result"> </div>';
+    setTimeout(function(){ if(state.crashGame) crashRun(); else paintCrashIdle(); });
+  }
+  function drawCrash(k, t, mult, cls){
+    var line = root.querySelector('.gm-crash-line'), fill = root.querySelector('.gm-crash-fill'), wrap = root.querySelector('.gm-crash'), dot = root.querySelector('.gm-crash-dot');
+    if(!line) return;
+    var maxT = Math.max(t * 1.15, 4000), maxM = Math.max(1 + (mult - 1) * 1.2, 1.5), pts = [];
+    for(var i = 0; i <= 40; i++){
+      var tau = t * i / 40, y = Math.exp(k * tau);
+      pts.push((tau / maxT * 100).toFixed(2) + ' ' + (58 - (y - 1) / (maxM - 1) * 52).toFixed(2));
+    }
+    var d = 'M' + pts.join(' L');
+    line.setAttribute('d', d);
+    if(dot){ var last = pts[pts.length - 1].split(' '); dot.style.left = last[0] + '%'; dot.style.top = (last[1] / 60 * 100) + '%'; dot.hidden = t <= 0; }
+    fill.setAttribute('d', d + ' L' + (t / maxT * 100).toFixed(2) + ' 60 L0 60 Z');
+    wrap.className = 'gm-crash' + (cls ? ' ' + cls : '');
+  }
+  function paintCrashIdle(){
+    var m = root.querySelector('.gm-crash-mult'), sub = root.querySelector('.gm-crash-sub'), L = state.crashLast;
+    if(!m) return;
+    if(L){
+      var k = 0.00006, end = Math.log(L.cashedAt || L.crashPoint) / k;
+      drawCrash(k, end, L.cashedAt || L.crashPoint, L.cashedAt ? 'is-win' : 'is-crashed');
+      m.textContent = (L.cashedAt || L.crashPoint).toFixed(2) + '×';
+      sub.textContent = L.cashedAt ? 'Cashed out · crashed at ' + L.crashPoint.toFixed(2) + '×' : 'Crashed';
+      setResult(L.cashedAt ? 'You cashed out at ' + L.cashedAt.toFixed(2) + '× and won ' + fmt(L.payout) : 'Crashed at ' + L.crashPoint.toFixed(2) + '× — you lost ' + fmt(L.bet), L.cashedAt ? 'win' : 'lose');
+    } else { drawCrash(0.00006, 0, 1, ''); m.textContent = '1.00×'; sub.textContent = 'Place a bet to start'; }
+  }
+  function crashStop(){ if(crashRaf) cancelAnimationFrame(crashRaf); crashRaf = null; clearTimeout(crashPollTimer); crashPollTimer = null; }
+  function crashRun(){
+    crashStop();
+    var g = state.crashGame;
+    if(!g || state.game !== 'crash') return;
+    var m = root.querySelector('.gm-crash-mult'), sub = root.querySelector('.gm-crash-sub');
+    setResult(' ');
+    (function frame(){
+      if(!state.crashGame || state.game !== 'crash') return;
+      var t = Date.now() - g.localStart;
+      if(t < 0){ drawCrash(g.k, 0, 1, 'is-wait'); m.textContent = (Math.ceil(-t / 100) / 10).toFixed(1) + 's'; sub.textContent = 'Starting…'; }
+      else {
+        var mult = Math.floor(Math.exp(g.k * t) * 100) / 100;
+        drawCrash(g.k, t, mult, 'is-live');
+        m.textContent = mult.toFixed(2) + '×';
+        sub.textContent = g.auto ? 'Auto cash out at ' + g.auto.toFixed(2) + '×' : 'Cash out before it crashes!';
+      }
+      if(Date.now() - crashLastPaint > 120){ crashLastPaint = Date.now(); updatePlayButton(); updateSummary(); }
+      crashRaf = requestAnimationFrame(frame);
+    })();
+    (function poll(){
+      crashPollTimer = setTimeout(function(){
+        if(!state.crashGame || state.busy){ if(state.crashGame) poll(); return; }
+        api('POST', '/crash/state', {}).then(function(r){ if(r.done) crashFinish(r); else poll(); })
+          .catch(function(x){ if(x.code === 'no_game'){ crashStop(); state.crashGame = null; afterCrashChange(); } else poll(); });
+      }, 700);
+    })();
+  }
+  function crashStart(){
+    if(state.busy || !state.me) return;
+    var L = limits(), bet = Math.floor(state.bet), auto = state.crashAuto === '' ? null : parseFloat(state.crashAuto);
+    if(!(bet >= L.min && bet <= L.max)){ setMsg('Bets go from ' + fmt(L.min) + ' to ' + fmt(L.max) + ' ' + state.pointsName + '.', 'err'); return; }
+    if(auto != null && !(auto >= 1.01 && auto <= 1000)){ setMsg('Auto cash out must be between 1.01× and 1000×.', 'err'); return; }
+    if(bet > state.me.balance){ setMsg(ERRORS.not_enough_points, 'err'); return; }
+    state.busy = true; setMsg(''); updatePlayButton();
+    api('POST', '/crash/start', {bet:bet, auto:auto}).then(function(r){
+      state.busy = false; state.crashLast = null;
+      state.crashGame = crashLocal(r.crash);
+      setBalance(r.balance, false);
+      if(state.me.limits && r.wageredToday != null) state.me.limits.wageredToday = r.wageredToday;
+      afterCrashChange(); crashRun();
+    }).catch(function(x){
+      state.busy = false;
+      if(x.code === 'game_active' && x.data && x.data.crash && x.data.crash.crash){ state.crashGame = crashLocal(x.data.crash.crash); afterCrashChange(); crashRun(); return; }
+      if(x.code === 'not_enough_points' && x.data && x.data.balance != null) setBalance(x.data.balance);
+      afterCrashChange(); setMsg(ERRORS[x.code] || 'Something went wrong. Try again.', 'err');
+    });
+  }
+  function crashCashout(){
+    if(state.busy || !state.crashGame || !crashCurrent()) return;
+    state.busy = true; updatePlayButton();
+    api('POST', '/crash/cashout', {}).then(function(r){ state.busy = false; if(r.done) crashFinish(r); })
+      .catch(function(x){ state.busy = false; updatePlayButton(); if(x.code !== 'not_started') setMsg(ERRORS[x.code] || 'Something went wrong. Try again.', 'err'); });
+  }
+  function crashFinish(r){
+    var g = state.crashGame;
+    crashStop();
+    state.crashGame = null; state.crashLast = r;
+    if(r.error){ setMsg(ERRORS[r.error] || 'Something went wrong.', 'err'); afterCrashChange(); return; }
+    if(r.balance != null) setBalance(r.balance, r.payout > 0);
+    pushHistory('crash', r.bet, r.payout, r.cashedAt || 0, {crash:r.crashPoint, cashout:r.cashedAt, auto:g && g.auto});
+    paintCrashIdle();
+    afterCrashChange(); renderListsInPlace();
+    setTimeout(loadFeed, 800);
+  }
+  function afterCrashChange(){
+    var live = !!state.crashGame, bet = root.querySelector('.gm-bet-input:not(.gm-auto)'), auto = root.querySelector('.gm-auto');
+    root.querySelectorAll('.gm-controls .gm-quick').forEach(function(q){ q.disabled = live; });
+    if(bet){ bet.disabled = live; bet.value = live ? state.crashGame.bet : state.bet; }
+    if(auto){ auto.disabled = live; auto.value = live ? (state.crashGame.auto || '') : state.crashAuto; }
+    var tab = root.querySelector('.gm-tab.is-on'); if(tab && state.game === 'crash'){ var d = tab.querySelector('.gm-tab-dot'); if(live && !d) tab.insertAdjacentHTML('beforeend', '<i class="gm-tab-dot" title="Game in progress"></i>'); else if(!live && d) d.remove(); }
+    updateSummary(); updatePlayButton();
+  }
+
+  /* --- predictions --- */
+  var predTimer = null;
+  function loadPrediction(){
+    return api('GET', '/predictions').then(function(r){
+      state.prediction = r.prediction; state.predLoaded = true;
+      if(r.limits && !state.me) state.feed.limits = state.feed.limits || r.limits;
+      if(state.game === 'predict') paintPredict();
+    }).catch(function(){ state.predLoaded = true; if(state.game === 'predict') paintPredict(); });
+  }
+  function renderPredictBoard(){
+    var board = el('div', 'gm-board');
+    var stage = el('div', 'gm-stage gm-stage--predict');
+    stage.appendChild(el('div', 'gm-pred'));
+    var controls = el('div', 'gm-controls');
+    controls.appendChild(betInput(null));
+    controls.appendChild(el('label', 'gm-label', 'Your pick'));
+    var pick = el('div', 'gm-seg gm-seg--2 gm-pred-pick');
+    [0, 1].forEach(function(i){
+      var b = btn('gm-seg-btn', '—'); b.dataset.opt = i;
+      b.addEventListener('click', function(){ state.predPick = i; paintPredict(); });
+      pick.appendChild(b);
+    });
+    controls.appendChild(pick);
+    var sum = el('div', 'gm-summary');
+    sum.innerHTML = '<div><span>Total pool</span><b data-p="pool">—</b></div><div><span>Players</span><b data-p="players">—</b></div><div><span>If you win</span><b data-p="win">—</b></div>';
+    controls.appendChild(sum);
+    var play = el('button', 'gm-play'); play.type = 'button';
+    play.addEventListener('click', function(){ if(!state.me) login(); else predictBet(); });
+    controls.appendChild(play);
+    var msg = el('p', 'gm-msg'); msg.setAttribute('role', 'status'); msg.setAttribute('aria-live', 'polite');
+    controls.appendChild(msg);
+    controls.querySelector('.gm-bet-input').addEventListener('input', function(){ paintPredict(); });
+    board.appendChild(stage); board.appendChild(controls);
+    setTimeout(paintPredict);
+    return board;
+  }
+  var PRED_STATUS = {open:['Open', 'open'], locked:['Locked — waiting for the result', 'locked'], resolved:['Result is in', 'resolved'], cancelled:['Cancelled — everyone was refunded', 'cancelled']};
+  function paintPredict(){
+    var box = root.querySelector('.gm-pred');
+    if(!box) return;
+    var P = state.prediction, play = root.querySelector('.gm-play'), pick = root.querySelector('.gm-pred-pick');
+    var q = function(k){ return root.querySelector('[data-p="' + k + '"]'); };
+    box.innerHTML = '';
+    if(!state.predLoaded){ box.appendChild(el('p', 'gm-muted', 'Loading…')); return; }
+    if(!P){
+      box.innerHTML = '<div class="gm-pred-empty">' + ICON.target + '<h3>No prediction right now</h3><p>Predictions open on stream during bonus hunts. Come back when the next one starts!</p></div>';
+      pick.querySelectorAll('.gm-seg-btn').forEach(function(b){ b.textContent = '—'; b.disabled = true; b.classList.remove('is-on'); });
+      q('pool').textContent = '—'; q('players').textContent = '—'; q('win').textContent = '—';
+      if(play){ play.textContent = state.me ? 'Nothing to predict yet' : 'Log in with Twitch to play'; play.disabled = !!state.me; }
+      return;
+    }
+    var total = P.pools[0] + P.pools[1], st = PRED_STATUS[P.status] || ['', ''];
+    var head = el('div', 'gm-pred-head');
+    head.appendChild(el('span', 'gm-pill gm-pill--' + st[1], st[0]));
+    box.appendChild(head);
+    box.appendChild(el('h3', 'gm-pred-title', P.title));
+    var opts = el('div', 'gm-pred-opts');
+    [0, 1].forEach(function(i){
+      var share = total ? Math.round(P.pools[i] / total * 100) : 50;
+      var o = el('div', 'gm-pred-opt gm-pred-opt--' + i + (P.winner === i && P.status === 'resolved' ? ' is-winner' : '') + (P.mine && P.mine.option === i ? ' is-mine' : ''));
+      o.appendChild(el('span', 'gm-pred-name', P.options[i]));
+      o.appendChild(el('b', 'gm-pred-share', share + '%'));
+      var bar = el('div', 'gm-pred-bar'); var fill = el('i'); fill.style.width = share + '%'; bar.appendChild(fill); o.appendChild(bar);
+      o.appendChild(el('span', 'gm-pred-meta', fmt(P.pools[i]) + ' ' + state.pointsName + ' · ' + P.counts[i] + (P.counts[i] === 1 ? ' player' : ' players') + (P.pools[i] ? ' · pays ' + (total / P.pools[i]).toFixed(2) + '×' : '')));
+      if(P.winner === i && P.status === 'resolved') o.appendChild(el('span', 'gm-pred-badge', 'Winner'));
+      if(P.mine && P.mine.option === i) o.appendChild(el('span', 'gm-pred-badge gm-pred-badge--mine', 'Your pick'));
+      opts.appendChild(o);
+    });
+    box.appendChild(opts);
+    if(P.mine){
+      var line = 'You put ' + fmt(P.mine.amount) + ' on ' + P.options[P.mine.option] + '.';
+      if(P.status === 'resolved') line += P.mine.option === P.winner ? ' You won ' + fmt(P.mine.payout) + '!' : ' Better luck next time.';
+      if(P.status === 'cancelled') line += ' Your points were refunded.';
+      box.appendChild(el('p', 'gm-pred-mine', line));
+    }
+    var open = P.status === 'open', locked = P.mine ? P.mine.option : null;
+    if(locked != null) state.predPick = locked;
+    pick.querySelectorAll('.gm-seg-btn').forEach(function(b){
+      var i = Number(b.dataset.opt);
+      b.textContent = P.options[i];
+      b.classList.toggle('is-on', state.predPick === i);
+      b.disabled = !open || (locked != null && locked !== i);
+    });
+    var amount = Math.floor(state.bet) || 0;
+    q('pool').textContent = fmt(total);
+    q('players').textContent = String(P.counts[0] + P.counts[1]);
+    if(state.predPick != null && amount > 0){
+      var mineAmt = (P.mine ? P.mine.amount : 0) + amount, side = P.pools[state.predPick] + amount;
+      q('win').textContent = fmt(Math.floor(mineAmt * (total + amount) / side));
+    } else q('win').textContent = '—';
+    if(play){
+      if(!state.me){ play.textContent = 'Log in with Twitch to play'; play.disabled = false; }
+      else if(!open){ play.textContent = P.status === 'locked' ? 'Predictions are locked' : 'This prediction is over'; play.disabled = true; }
+      else { play.textContent = state.predPick == null ? 'Pick an option' : (P.mine ? 'Add to my prediction' : 'Place prediction'); play.disabled = state.predPick == null || state.busy; }
+    }
+  }
+  function predictBet(){
+    var P = state.prediction;
+    if(!P || state.busy || state.predPick == null) return;
+    var L = limits(), amount = Math.floor(state.bet);
+    if(!(amount >= L.min && amount <= L.max)){ setMsg('Predictions go from ' + fmt(L.min) + ' to ' + fmt(L.max) + ' ' + state.pointsName + '.', 'err'); return; }
+    if(amount > state.me.balance){ setMsg(ERRORS.not_enough_points, 'err'); return; }
+    state.busy = true; setMsg(''); paintPredict();
+    api('POST', '/predictions/bet', {id:P.id, option:state.predPick, amount:amount}).then(function(r){
+      state.busy = false; state.prediction = r.prediction;
+      setBalance(r.balance, false);
+      paintPredict(); setMsg('Prediction placed. Good luck!', '');
+    }).catch(function(x){
+      state.busy = false;
+      var m = {prediction_closed:'This prediction is no longer open.', other_side:'You already picked the other option.'}[x.code];
+      if(x.code === 'not_enough_points' && x.data && x.data.balance != null) setBalance(x.data.balance);
+      paintPredict(); setMsg(m || ERRORS[x.code] || 'Something went wrong. Try again.', 'err');
+      if(x.code === 'prediction_closed') loadPrediction();
+    });
+  }
+
+  /* runs when a tab is opened (and after the page loads) */
+  function onTabShown(){
+    if(state.game !== 'crash') crashStop();
+    else if(state.crashGame) crashRun();
+    clearInterval(predTimer);
+    if(state.game === 'predict'){
+      loadPrediction();
+      predTimer = setInterval(function(){ if(!document.hidden && !state.busy) loadPrediction(); }, 10000);
+    }
+  }
+
   /* --- play (single-round games) --- */
   var ERRORS = {
     not_enough_points:'You don’t have enough points for this bet.',
@@ -914,6 +1225,8 @@
     if(x.game === 'coinflip') return 'Picked ' + (d.pick || '?') + ', got ' + (d.side || '?');
     if(x.game === 'dice') return 'Rolled ' + Number(d.roll).toFixed(2) + ' (under ' + d.target + ')';
     if(x.game === 'plinko') return (d.balls ? d.balls + ' balls · ' : '') + d.rows + ' rows · ' + d.risk + ' risk';
+    if(x.game === 'crash') return (d.cashout ? 'Cashed out at ' + Number(d.cashout).toFixed(2) + '×' : 'Crashed at ' + Number(d.crash).toFixed(2) + '×') + (d.auto ? ' · auto ' + Number(d.auto).toFixed(2) + '×' : '');
+    if(x.game === 'prediction') return (d.pick || '') + ' · ' + ({won:'won', lost:'lost', refund:'refunded'}[d.outcome] || '');
     if(x.game === 'blackjack') return d.pt + ' vs ' + d.dt + ({blackjack:' · blackjack', push:' · push', bust:' · bust', dealer_bust:' · dealer bust', dealer_blackjack:' · dealer blackjack'}[d.outcome] || '') + (d.doubled ? ' · doubled' : '');
     if(x.game === 'mines') return d.hit != null ? 'Hit a mine (' + d.mines + ' mines)' : (d.revealed ? d.revealed.length : 0) + ' gems · ' + d.mines + ' mines';
     return 'Bet ' + fmt(x.bet);
@@ -928,7 +1241,8 @@
       notifyPoints(r.balance);
       state.minesGame = r.mines || null;
       state.bjGame = r.blackjack || null;
-      render();
+      if(r.crash && !state.crashGame) state.crashGame = crashLocal(r.crash);
+      render(); onTabShown();
     }).catch(function(e){
       if(e.code === 'unauthorized'){ render(); return; }
       var d = e.data || {};
@@ -950,6 +1264,7 @@
 
   handleCallback().then(function(){
     loadMe();
+    if(!ls(STORE)) onTabShown();
     loadFeed();
     setInterval(function(){ if(!document.hidden && !state.busy) loadFeed(); }, 15000);
   });

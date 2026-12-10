@@ -1,0 +1,290 @@
+{
+  "offers": [
+    {
+      "id": "vira",
+      "name": "VIRA",
+      "image": "/assets/img/vira.webp",
+      "badge": "NEW",
+      "glow": "",
+      "tagline": "€1,700 + up to 700 FS + up to 55 FB",
+      "bigLabel": "Welcome bonus",
+      "big": "€1700",
+      "code": "",
+      "rows": [
+        {
+          "icon": "gift",
+          "label": "Welcome bonus",
+          "value": "Up to €1,700"
+        },
+        {
+          "icon": "spins",
+          "label": "Free spins",
+          "value": "Up to 700"
+        },
+        {
+          "icon": "ball",
+          "label": "Free bets",
+          "value": "Up to 55"
+        },
+        {
+          "icon": "card",
+          "label": "Min. deposit",
+          "value": "€15"
+        }
+      ],
+      "payments": [
+        "mbway",
+        "multibanco",
+        "bank",
+        "revolut",
+        "n26",
+        "wise",
+        "payshop",
+        "btc",
+        "eth",
+        "usdt",
+        "usdc",
+        "ltc"
+      ],
+      "link": "https://partners.meratrack.xyz/click?o=1710&a=1530",
+      "extra": null,
+      "fine": "+18 · T&C Apply · New Users Only"
+    },
+    {
+      "id": "spartibet",
+      "name": "SPARTIBET",
+      "image": "/assets/img/spartibet.webp",
+      "badge": "NEW",
+      "glow": "",
+      "tagline": "200% Bonus up to €500 + 200 FS",
+      "bigLabel": "Bonus value",
+      "big": "200%",
+      "code": "",
+      "rows": [
+        {
+          "icon": "gift",
+          "label": "Max. bonus",
+          "value": "€500"
+        },
+        {
+          "icon": "spins",
+          "label": "Free spins",
+          "value": "200"
+        },
+        {
+          "icon": "card",
+          "label": "Valid on",
+          "value": "1st deposit"
+        },
+        {
+          "icon": "repeat",
+          "label": "Wager",
+          "value": "35x"
+        }
+      ],
+      "payments": [
+        "visa",
+        "mastercard",
+        "skrill",
+        "neteller",
+        "paysafecard",
+        "bank",
+        "btc"
+      ],
+      "link": "https://record.joinaff.com/_a182OonkancsT7DeDzXR3GNd7ZgqdRLk/1/?pg=0",
+      "extra": null,
+      "fine": "+18 · T&C Apply · New Users Only"
+    },
+    {
+      "id": "pubs",
+      "name": "PUBS",
+      "image": "/assets/img/pubs.webp",
+      "badge": "NEW",
+      "glow": "",
+      "tagline": "100% up to 2,000 USDT + 100 FS",
+      "bigLabel": "Bonus value",
+      "big": "100%",
+      "code": "",
+      "rows": [
+        {
+          "icon": "gift",
+          "label": "Casino bonus",
+          "value": "Up to 2,000 USDT"
+        },
+        {
+          "icon": "spins",
+          "label": "Free spins",
+          "value": "100"
+        },
+        {
+          "icon": "slot",
+          "label": "Slot",
+          "value": "Gates of Olympus Super Scatter"
+        },
+        {
+          "icon": "clock",
+          "label": "Happy Hour",
+          "value": "Up to 50 Super Spins"
+        },
+        {
+          "icon": "calendar",
+          "label": "Valid until",
+          "value": "31/01/2027"
+        }
+      ],
+      "payments": [
+        "visa",
+        "mastercard",
+        "applepay",
+        "googlepay",
+        "btc",
+        "eth",
+        "usdt"
+      ],
+      "link": "https://partners.meratrack.xyz/click?o=1598&a=1530",
+      "extra": {
+        "title": "Happy Hour",
+        "items": [
+          {
+            "b": "Every weekday (Monday to Friday):",
+            "t": "deposit during Happy Hour and get Free Spins or Super Spins."
+          },
+          {
+            "b": "Slot:",
+            "t": "Book of the Fallen."
+          },
+          {
+            "b": "Up to 50 Super Spins:",
+            "t": "the bigger the deposit, the better the reward."
+          },
+          {
+            "b": "",
+            "t": "Valid until 31 January 2027, 22:59."
+          }
+        ]
+      },
+      "fine": "+18 · T&C Apply · New Users Only"
+    },
+    {
+      "id": "palmslots",
+      "name": "PalmSlots",
+      "image": "/assets/img/palmslots.webp",
+      "badge": "NEW",
+      "glow": "",
+      "tagline": "525% up to €2,500 + 275 FS",
+      "bigLabel": "Welcome package",
+      "big": "525%",
+      "code": "",
+      "rows": [
+        {
+          "icon": "gift",
+          "label": "Welcome package",
+          "value": "Up to €2,500"
+        },
+        {
+          "icon": "spins",
+          "label": "Free spins",
+          "value": "275"
+        },
+        {
+          "icon": "layers",
+          "label": "Valid on",
+          "value": "First 4 deposits"
+        },
+        {
+          "icon": "repeat",
+          "label": "Wager",
+          "value": "35x (sticky)"
+        },
+        {
+          "icon": "card",
+          "label": "Min. deposit",
+          "value": "€20"
+        }
+      ],
+      "payments": [
+        "visa",
+        "mastercard",
+        "skrill",
+        "neteller",
+        "btc",
+        "eth",
+        "usdt"
+      ],
+      "link": "https://track.trafficflowpartners.com/visit/?bta=39234&nci=5990",
+      "extra": {
+        "title": "Deposit by deposit",
+        "items": [
+          {
+            "b": "1st deposit:",
+            "t": "150% up to €500 + 75 Free Spins"
+          },
+          {
+            "b": "2nd deposit:",
+            "t": "125% up to €750 + 100 Free Spins"
+          },
+          {
+            "b": "3rd deposit:",
+            "t": "150% up to €500 + 50 Free Spins"
+          },
+          {
+            "b": "4th deposit:",
+            "t": "100% up to €750 + 50 Free Spins"
+          },
+          {
+            "b": "",
+            "t": "Minimum deposit €20 at each stage. Sticky bonus, 35x wager."
+          }
+        ]
+      },
+      "fine": "+18 · T&C Apply · New Users Only"
+    },
+    {
+      "id": "db-bet",
+      "name": "DB.bet",
+      "image": "/assets/img/dbbet.webp",
+      "badge": "NEW",
+      "glow": "",
+      "tagline": "Casino up to €1500 + 150 FS",
+      "bigLabel": "Casino bonus",
+      "big": "€1500",
+      "code": "",
+      "rows": [
+        {
+          "icon": "gift",
+          "label": "Casino bonus",
+          "value": "Up to €1500"
+        },
+        {
+          "icon": "spins",
+          "label": "Free spins",
+          "value": "150"
+        },
+        {
+          "icon": "ball",
+          "label": "Sports bonus",
+          "value": "100% up to €100"
+        },
+        {
+          "icon": "card",
+          "label": "Valid on",
+          "value": "1st deposit"
+        }
+      ],
+      "payments": [
+        "visa",
+        "mastercard",
+        "skrill",
+        "neteller",
+        "mbway",
+        "bank",
+        "btc",
+        "eth",
+        "usdt"
+      ],
+      "link": "https://partners.meratrack.xyz/click?o=1390&a=1530",
+      "extra": null,
+      "fine": "+18 · T&C Apply · New Users Only"
+    }
+  ]
+}
