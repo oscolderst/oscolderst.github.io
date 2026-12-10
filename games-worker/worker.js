@@ -11,7 +11,7 @@
  *   TWITCH_CLIENT_ID  text    the Twitch app's Client ID (same app as the Shop login)
  *   SE_CHANNEL        text    StreamElements channel name, e.g. taydodrill
  *   ALLOWED_ORIGIN    text    https://oscolderst.com
- *   MIN_BET / MAX_BET / DAILY_LIMIT   text, optional (defaults 10 / 5000 / 50000)
+ *   MIN_BET / MAX_BET / DAILY_LIMIT / MAX_WIN   text, optional (defaults 10 / 5000 / 50000 / 500000)
  * Bindings: D1 database bound as DB (tables are created automatically).
  */
 const SE = 'https://api.streamelements.com/kappa/v2';
@@ -37,7 +37,8 @@ export default {
     const limits = {
       min: int(env.MIN_BET, 10),
       max: int(env.MAX_BET, 5000),
-      daily: int(env.DAILY_LIMIT, 50000)
+      daily: int(env.DAILY_LIMIT, 50000),
+      maxWin: int(env.MAX_WIN, 500000)
     };
 
     // Setup check: tells which setting is missing instead of a generic error.
@@ -90,9 +91,10 @@ export default {
         const [balance, wagered, history] = await Promise.all([
           getPoints(env, user.login),
           wageredToday(env, user.login),
-          env.DB.prepare('SELECT game, bet, payout, mult, detail, ts FROM bets WHERE user = ? ORDER BY id DESC LIMIT 15').bind(user.login).all()
+          env.DB.prepare("SELECT game, bet, payout, mult, detail, ts FROM bets WHERE user = ? AND status != 'active' ORDER BY id DESC LIMIT 15").bind(user.login).all()
         ]);
-        return json({ user: { name: user.name, avatar: user.avatar, login: user.login }, balance, limits: { ...limits, wageredToday: wagered }, history: history.results });
+        const mg = await getMines(env, user.login);
+        return json({ user: { name: user.name, avatar: user.avatar, login: user.login }, balance, limits: { ...limits, wageredToday: wagered }, history: history.results, mines: mg ? minesView(mg, limits) : null });
       }
 
       /* ---- play ---- */
@@ -116,7 +118,7 @@ export default {
           if (!debit.ok) return json({ error: 'points_error' }, 502);
 
           const result = game.play(params);
-          const payout = result.win ? Math.floor(bet * result.mult) : 0;
+          const payout = result.win ? Math.min(Math.floor(bet * result.mult), limits.maxWin) : 0;
           let status = 'ok', newBalance = debit.balance;
           if (payout > 0) {
             let credit = await addPoints(env, user.login, payout);
@@ -127,6 +129,60 @@ export default {
             .bind(user.login, user.name, body.game, bet, payout, result.win ? result.mult : 0, JSON.stringify(result.detail), status, Date.now()).run();
           if (status !== 'ok') return json({ error: 'payout_failed', result: result.detail, payout }, 502);
           return json({ win: result.win, mult: result.mult, payout, profit: payout - bet, result: result.detail, balance: newBalance, wageredToday: wagered + bet });
+        } finally {
+          await unlock(env, user.login);
+        }
+      }
+
+      /* ---- Mines: start, reveal tiles, cash out ---- */
+      if (path.startsWith('/mines/') && req.method === 'POST') {
+        const body = await req.json().catch(() => ({}));
+        if (!(await lock(env, user.login))) return json({ error: 'busy' }, 429);
+        try {
+          const game = await getMines(env, user.login);
+
+          if (path === '/mines/start') {
+            if (game) return json({ error: 'game_active', mines: minesView(game, limits) }, 409);
+            const bet = Number(body.bet), count = Number(body.mines);
+            if (!Number.isInteger(bet) || bet < limits.min || bet > limits.max) return json({ error: 'bad_bet', limits }, 400);
+            if (!Number.isInteger(count) || count < 1 || count > 24) return json({ error: 'bad_params' }, 400);
+            const wagered = await wageredToday(env, user.login);
+            if (wagered + bet > limits.daily) return json({ error: 'daily_limit', limits: { ...limits, wageredToday: wagered } }, 403);
+            const balance = await getPoints(env, user.login);
+            if (balance < bet) return json({ error: 'not_enough_points', balance }, 403);
+            const debit = await addPoints(env, user.login, -bet);
+            if (!debit.ok) return json({ error: 'points_error' }, 502);
+            const layout = shuffle([...Array(25).keys()]).slice(0, count).sort((a, b) => a - b);
+            const row = await env.DB.prepare('INSERT INTO bets (user, name, game, bet, payout, mult, detail, status, ts) VALUES (?, ?, ?, ?, 0, 0, ?, ?, ?)')
+              .bind(user.login, user.name, 'mines', bet, JSON.stringify({ mines: count }), 'active', Date.now()).run();
+            const g = { user: user.login, bet_id: row.meta.last_row_id, bet, mines: count, layout, revealed: [] };
+            await env.DB.prepare('INSERT INTO mines (user, bet_id, bet, mines, layout, revealed, ts) VALUES (?, ?, ?, ?, ?, ?, ?)')
+              .bind(user.login, g.bet_id, bet, count, JSON.stringify(layout), '[]', Date.now()).run();
+            return json({ mines: minesView(g, limits), balance: debit.balance, wageredToday: wagered + bet });
+          }
+
+          if (!game) return json({ error: 'no_game' }, 404);
+
+          if (path === '/mines/reveal') {
+            const tile = Number(body.tile);
+            if (!Number.isInteger(tile) || tile < 0 || tile > 24) return json({ error: 'bad_params' }, 400);
+            if (game.revealed.includes(tile)) return json({ mines: minesView(game, limits) });
+            if (game.layout.includes(tile)) {
+              await finishMines(env, game, 0, 'ok', tile);
+              return json({ bust: true, tile, layout: game.layout, revealed: game.revealed, mines: null });
+            }
+            game.revealed.push(tile);
+            if (game.revealed.length === 25 - game.mines) return json(await cashOut(env, user, game, limits));
+            await env.DB.prepare('UPDATE mines SET revealed = ? WHERE user = ?').bind(JSON.stringify(game.revealed), user.login).run();
+            return json({ safe: true, tile, mines: minesView(game, limits) });
+          }
+
+          if (path === '/mines/cashout') {
+            if (!game.revealed.length) return json({ error: 'nothing_revealed' }, 400);
+            const r = await cashOut(env, user, game, limits);
+            return json(r, r.error ? 502 : 200);
+          }
+          return json({ error: 'not_found' }, 404);
         } finally {
           await unlock(env, user.login);
         }
@@ -158,6 +214,60 @@ const GAMES = {
     }
   }
 };
+
+/* Plinko: the ball goes left or right at every row; the slot it lands in sets the multiplier.
+   Tables give a 97.4–98% return (about 2% house edge). */
+const PLINKO = {"8":{"low":[2.94,2.06,1.39,0.88,0.5,0.88,1.39,2.06,2.94],"medium":[4.29,2.55,1.47,0.81,0.4,0.81,1.47,2.55,4.29],"high":[7.55,3.56,1.61,0.66,0.2,0.66,1.61,3.56,7.55]},"12":{"low":[4.39,3.23,2.35,1.68,1.17,0.79,0.5,0.79,1.17,1.68,2.35,3.23,4.39],"medium":[8.39,5.15,3.15,1.92,1.16,0.69,0.4,0.69,1.16,1.92,3.15,5.15,8.39],"high":[20.7,10.0,4.87,2.33,1.09,0.49,0.2,0.49,1.09,2.33,4.87,10.0,20.7]},"16":{"low":[6.56,4.91,3.66,2.72,2.0,1.46,1.04,0.73,0.5,0.73,1.04,1.46,2.0,2.72,3.66,4.91,6.56],"medium":[16.9,10.4,6.49,4.02,2.5,1.56,0.97,0.62,0.4,0.62,0.97,1.56,2.5,4.02,6.49,10.4,16.9],"high":[60.1,29.3,14.3,6.99,3.41,1.66,0.81,0.4,0.2,0.4,0.81,1.66,3.41,6.99,14.3,29.3,60.1]}};
+GAMES.plinko = {
+  check: b => PLINKO[String(b.rows)] && PLINKO[String(b.rows)][b.risk] ? { rows: Number(b.rows), risk: b.risk } : null,
+  play: p => {
+    const path = Array.from({ length: p.rows }, () => randInt(2));
+    const slot = path.reduce((a, b) => a + b, 0);
+    const mult = PLINKO[p.rows][p.risk][slot];
+    return { win: mult > 0, mult, detail: { rows: p.rows, risk: p.risk, path, slot } };
+  }
+};
+
+/* Mines: 5×5 grid. Fair multiplier after k safe tiles is C(25,k)/C(25-mines,k); we pay 98% of it. */
+function minesMult(mines, k) {
+  let m = 1;
+  for (let i = 0; i < k; i++) m *= (25 - i) / (25 - mines - i);
+  return k ? round4(m * (1 - EDGE)) : 0;
+}
+function minesView(g, limits) {
+  const k = g.revealed.length, mult = minesMult(g.mines, k);
+  return { bet: g.bet, mines: g.mines, revealed: g.revealed, mult, next: k < 25 - g.mines ? minesMult(g.mines, k + 1) : null,
+    payoutNow: k ? Math.min(Math.floor(g.bet * mult), limits.maxWin) : 0 };
+}
+async function getMines(env, login) {
+  const r = await env.DB.prepare('SELECT * FROM mines WHERE user = ?').bind(login).first();
+  if (!r) return null;
+  return { user: r.user, bet_id: r.bet_id, bet: r.bet, mines: r.mines, layout: JSON.parse(r.layout), revealed: JSON.parse(r.revealed) };
+}
+async function finishMines(env, g, payout, status, hit) {
+  const mult = payout ? minesMult(g.mines, g.revealed.length) : 0;
+  const detail = { mines: g.mines, layout: g.layout, revealed: g.revealed };
+  if (hit != null) detail.hit = hit;
+  await env.DB.batch([
+    env.DB.prepare('UPDATE bets SET payout = ?, mult = ?, detail = ?, status = ?, ts = ? WHERE id = ?').bind(payout, mult, JSON.stringify(detail), status, Date.now(), g.bet_id),
+    env.DB.prepare('DELETE FROM mines WHERE user = ?').bind(g.user)
+  ]);
+}
+async function cashOut(env, user, g, limits) {
+  const mult = minesMult(g.mines, g.revealed.length);
+  const payout = Math.min(Math.floor(g.bet * mult), limits.maxWin);
+  let credit = await addPoints(env, user.login, payout);
+  if (!credit.ok) credit = await addPoints(env, user.login, payout);
+  await finishMines(env, g, payout, credit.ok ? 'ok' : 'payout_failed');
+  if (!credit.ok) return { error: 'payout_failed', payout };
+  return { cashout: true, payout, mult, profit: payout - g.bet, layout: g.layout, revealed: g.revealed, balance: credit.balance, mines: null };
+}
+
+/* Random order (Fisher–Yates) using the secure random source. */
+function shuffle(a) {
+  for (let i = a.length - 1; i > 0; i--) { const j = randInt(i + 1); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
 
 /* Uniform random integer in [0, n) from the platform's secure random source. */
 function randInt(n) {
@@ -211,7 +321,8 @@ async function setup(env) {
     env.DB.prepare('CREATE TABLE IF NOT EXISTS bets (id INTEGER PRIMARY KEY AUTOINCREMENT, user TEXT NOT NULL, name TEXT, game TEXT, bet INTEGER, payout INTEGER, mult REAL, detail TEXT, status TEXT, ts INTEGER)'),
     env.DB.prepare('CREATE INDEX IF NOT EXISTS bets_user ON bets (user, ts)'),
     env.DB.prepare('CREATE INDEX IF NOT EXISTS bets_ts ON bets (ts)'),
-    env.DB.prepare('CREATE TABLE IF NOT EXISTS locks (user TEXT PRIMARY KEY, until INTEGER)')
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS locks (user TEXT PRIMARY KEY, until INTEGER)'),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS mines (user TEXT PRIMARY KEY, bet_id INTEGER, bet INTEGER, mines INTEGER, layout TEXT, revealed TEXT, ts INTEGER)')
   ]);
   ready = true;
 }

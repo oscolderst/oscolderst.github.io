@@ -33,6 +33,7 @@
     }catch(e){ return null; }
   }
   function el(tag, cls, text){ var n = document.createElement(tag); if(cls) n.className = cls; if(text != null) n.textContent = text; return n; }
+  function btn(cls, html, label){ var b = el('button', cls); b.type = 'button'; b.innerHTML = html; if(label) b.setAttribute('aria-label', label); return b; }
   function fmt(n){ return Number(n || 0).toLocaleString('en-US'); }
   function ago(ts){
     var s = (Date.now() - ts) / 1000;
@@ -41,8 +42,16 @@
     if(s < 86400) return Math.floor(s / 3600) + 'h';
     return Math.floor(s / 86400) + 'd';
   }
+  function reduceMotion(){ return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches; }
   var EDGE = 0.02;
-  var GAME_NAMES = {coinflip:'Coinflip', dice:'Dice'};
+  var GAME_NAMES = {coinflip:'Coinflip', dice:'Dice', plinko:'Plinko', mines:'Mines'};
+
+  /* Same tables as the Worker (the Worker is the one that pays). */
+  var PLINKO = {"8":{"low":[2.94,2.06,1.39,0.88,0.5,0.88,1.39,2.06,2.94],"medium":[4.29,2.55,1.47,0.81,0.4,0.81,1.47,2.55,4.29],"high":[7.55,3.56,1.61,0.66,0.2,0.66,1.61,3.56,7.55]},"12":{"low":[4.39,3.23,2.35,1.68,1.17,0.79,0.5,0.79,1.17,1.68,2.35,3.23,4.39],"medium":[8.39,5.15,3.15,1.92,1.16,0.69,0.4,0.69,1.16,1.92,3.15,5.15,8.39],"high":[20.7,10.0,4.87,2.33,1.09,0.49,0.2,0.49,1.09,2.33,4.87,10.0,20.7]},"16":{"low":[6.56,4.91,3.66,2.72,2.0,1.46,1.04,0.73,0.5,0.73,1.04,1.46,2.0,2.72,3.66,4.91,6.56],"medium":[16.9,10.4,6.49,4.02,2.5,1.56,0.97,0.62,0.4,0.62,0.97,1.56,2.5,4.02,6.49,10.4,16.9],"high":[60.1,29.3,14.3,6.99,3.41,1.66,0.81,0.4,0.2,0.4,0.81,1.66,3.41,6.99,14.3,29.3,60.1]}};
+  function minesMult(mines, k){
+    var m = 1; for(var i = 0; i < k; i++) m *= (25 - i) / (25 - mines - i);
+    return k ? Math.floor(m * (1 - EDGE) * 10000) / 10000 : 0;
+  }
 
   /* ---------- API ---------- */
   function api(method, path, body){
@@ -59,30 +68,58 @@
 
   /* ---------- demo backend (preview only, nothing leaves the browser) ---------- */
   if(demo){
-    var dm = {balance:25000, history:[], wagered:0, limits:{min:10, max:5000, daily:50000}};
+    var dm = {balance:25000, history:[], wagered:0, limits:{min:10, max:5000, daily:50000, maxWin:500000}, mines:null};
     var others = [
-      {name:'LuckyLuke', game:'dice', bet:500, payout:1960, mult:3.92, ts:Date.now() - 90000},
-      {name:'spinqueen', game:'coinflip', bet:1000, payout:0, mult:0, ts:Date.now() - 300000},
+      {name:'LuckyLuke', game:'plinko', bet:500, payout:10350, mult:20.7, ts:Date.now() - 90000},
+      {name:'spinqueen', game:'mines', bet:1000, payout:0, mult:0, ts:Date.now() - 300000},
       {name:'Taydodrill', game:'dice', bet:250, payout:4900, mult:19.6, ts:Date.now() - 3600000}
     ];
+    var rnd = function(n){ return Math.floor(Math.random() * n); };
+    var err = function(code){ var e = new Error(code); e.code = code; e.data = {}; return e; };
+    var record = function(game, bet, payout, mult, detail){ dm.history.unshift({game:game, bet:bet, payout:payout, mult:mult, detail:JSON.stringify(detail), ts:Date.now()}); };
+    var mview = function(g){ var k = g.revealed.length, m = minesMult(g.mines, k); return {bet:g.bet, mines:g.mines, revealed:g.revealed.slice(), mult:m, next:k < 25 - g.mines ? minesMult(g.mines, k + 1) : null, payoutNow:Math.floor(g.bet * m)}; };
     if(!/gamesdemo=out/.test(location.search)) ls(STORE, {session:'demo', user:{name:'player123', login:'player123', avatar:''}});
     api = function(method, path, body){
       return new Promise(function(res, rej){
         setTimeout(function(){
-          if(path === '/feed') return res({recent:dm.history.map(function(h){ return Object.assign({name:'player123'}, h); }).concat(others).slice(0, 12), top:others.concat(dm.history.map(function(h){ return Object.assign({name:'player123'}, h); })).filter(function(x){ return x.payout > x.bet; }).sort(function(a, b){ return (b.payout - b.bet) - (a.payout - a.bet); }).slice(0, 5), limits:dm.limits});
-          if(path === '/me') return res({user:{name:'player123', login:'player123', avatar:''}, balance:dm.balance, limits:Object.assign({wageredToday:dm.wagered}, dm.limits), history:dm.history.slice(0, 15)});
+          var mine = function(h){ return Object.assign({name:'player123'}, h); };
+          if(path === '/feed') return res({recent:dm.history.map(mine).concat(others).slice(0, 12), top:others.concat(dm.history.map(mine)).filter(function(x){ return x.payout > x.bet; }).sort(function(a, b){ return (b.payout - b.bet) - (a.payout - a.bet); }).slice(0, 5), limits:dm.limits});
+          if(path === '/me') return res({user:{name:'player123', login:'player123', avatar:''}, balance:dm.balance, limits:Object.assign({wageredToday:dm.wagered}, dm.limits), history:dm.history.slice(0, 15), mines:dm.mines ? mview(dm.mines) : null});
           if(path === '/play'){
-            if(body.bet > dm.balance){ var e = new Error('not_enough_points'); e.code = 'not_enough_points'; return rej(e); }
+            if(body.bet > dm.balance) return rej(err('not_enough_points'));
             var win, mult, detail;
-            if(body.game === 'coinflip'){ var side = Math.random() < .5 ? 'heads' : 'tails'; win = side === body.side; mult = 1.96; detail = {side:side, pick:body.side}; }
-            else { var roll = Math.floor(Math.random() * 10000) / 100; win = roll < body.target; mult = Math.floor(98 / body.target * 10000) / 10000; detail = {roll:roll, target:body.target}; }
+            if(body.game === 'coinflip'){ var side = rnd(2) ? 'tails' : 'heads'; win = side === body.side; mult = 1.96; detail = {side:side, pick:body.side}; }
+            else if(body.game === 'dice'){ var roll = rnd(10000) / 100; win = roll < body.target; mult = Math.floor(98 / body.target * 10000) / 10000; detail = {roll:roll, target:body.target}; }
+            else { var p = []; for(var i = 0; i < body.rows; i++) p.push(rnd(2)); var slot = p.reduce(function(a, b){ return a + b; }, 0); mult = PLINKO[body.rows][body.risk][slot]; win = true; detail = {rows:body.rows, risk:body.risk, path:p, slot:slot}; }
             var payout = win ? Math.floor(body.bet * mult) : 0;
             dm.balance += payout - body.bet; dm.wagered += body.bet;
-            dm.history.unshift({game:body.game, bet:body.bet, payout:payout, mult:win ? mult : 0, detail:JSON.stringify(detail), ts:Date.now()});
+            record(body.game, body.bet, payout, win ? mult : 0, detail);
             return res({win:win, mult:mult, payout:payout, profit:payout - body.bet, result:detail, balance:dm.balance, wageredToday:dm.wagered});
           }
-          rej(new Error('not_found'));
-        }, 350);
+          if(path === '/mines/start'){
+            if(dm.mines) return rej(err('game_active'));
+            if(body.bet > dm.balance) return rej(err('not_enough_points'));
+            var lay = []; while(lay.length < body.mines){ var t = rnd(25); if(lay.indexOf(t) === -1) lay.push(t); }
+            dm.balance -= body.bet; dm.wagered += body.bet;
+            dm.mines = {bet:body.bet, mines:body.mines, layout:lay, revealed:[]};
+            return res({mines:mview(dm.mines), balance:dm.balance, wageredToday:dm.wagered});
+          }
+          var g = dm.mines;
+          if(!g) return rej(err('no_game'));
+          var cash = function(){
+            var m = minesMult(g.mines, g.revealed.length), pay = Math.floor(g.bet * m);
+            dm.balance += pay; record('mines', g.bet, pay, m, {mines:g.mines, layout:g.layout, revealed:g.revealed}); dm.mines = null;
+            return {cashout:true, payout:pay, mult:m, profit:pay - g.bet, layout:g.layout, revealed:g.revealed, balance:dm.balance, mines:null};
+          };
+          if(path === '/mines/reveal'){
+            if(g.layout.indexOf(body.tile) > -1){ record('mines', g.bet, 0, 0, {mines:g.mines, layout:g.layout, revealed:g.revealed, hit:body.tile}); dm.mines = null; return res({bust:true, tile:body.tile, layout:g.layout, revealed:g.revealed, mines:null}); }
+            if(g.revealed.indexOf(body.tile) === -1) g.revealed.push(body.tile);
+            if(g.revealed.length === 25 - g.mines) return res(cash());
+            return res({safe:true, tile:body.tile, mines:mview(g)});
+          }
+          if(path === '/mines/cashout') return res(cash());
+          rej(err('not_found'));
+        }, 300);
       });
     };
   }
@@ -108,27 +145,36 @@
       ls(STORE, {session:r.session, user:r.user});
     }).catch(function(){ state.notice = 'Twitch login failed, please try again.'; });
   }
-  function logout(){ ls(STORE, null); state.me = null; state.meError = ''; render(); }
+  function logout(){ ls(STORE, null); state.me = null; state.meError = ''; state.minesGame = null; render(); }
 
   /* ---------- state ---------- */
   var state = {
-    me:null,               // {user, balance, limits, history}
+    me:null, meError:'',
     feed:{recent:[], top:[], limits:null},
     game:'coinflip',
     bet:100,
     side:'heads',
     target:50,
+    rows:12, risk:'medium',
+    minesCount:3,
+    minesGame:null,         // active Mines game from the server
+    minesBoard:null,        // last finished board {layout, revealed, hit}
     busy:false,
     notice:'',
     pointsName:'points'
   };
   var saved = ls(STORE + '_prefs');
-  if(saved){ if(saved.game && GAME_NAMES[saved.game]) state.game = saved.game; if(saved.bet > 0) state.bet = saved.bet; if(saved.target) state.target = saved.target; }
-  function savePrefs(){ ls(STORE + '_prefs', {game:state.game, bet:state.bet, target:state.target}); }
+  if(saved){
+    if(saved.game && GAME_NAMES[saved.game]) state.game = saved.game;
+    if(saved.bet > 0) state.bet = saved.bet;
+    if(saved.target) state.target = saved.target;
+    if(PLINKO[saved.rows]) state.rows = saved.rows;
+    if(saved.risk && PLINKO[12][saved.risk]) state.risk = saved.risk;
+    if(saved.minesCount >= 1 && saved.minesCount <= 24) state.minesCount = saved.minesCount;
+  }
+  function savePrefs(){ ls(STORE + '_prefs', {game:state.game, bet:state.bet, target:state.target, rows:state.rows, risk:state.risk, minesCount:state.minesCount}); }
 
   function limits(){ return (state.me && state.me.limits) || state.feed.limits || {min:10, max:5000, daily:50000}; }
-  function mult(){ return state.game === 'coinflip' ? 2 * (1 - EDGE) : Math.floor(100 * (1 - EDGE) / state.target * 10000) / 10000; }
-  function chance(){ return state.game === 'coinflip' ? 50 : state.target; }
 
   /* ---------- UI ---------- */
   var ICON = {
@@ -137,13 +183,15 @@
     dice:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1.2" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></svg>',
     plinko:'<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.6"/><circle cx="8" cy="10" r="1.6"/><circle cx="16" cy="10" r="1.6"/><circle cx="4" cy="15" r="1.6"/><circle cx="12" cy="15" r="1.6"/><circle cx="20" cy="15" r="1.6"/><rect x="3" y="19" width="18" height="2" rx="1"/></svg>',
     mines:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="6"/><path d="M12 3v3M12 20v1M4 13H3M21 13h-1M6.3 7.3l-1.4-1.4M19.1 5.9l-1.4 1.4"/></svg>',
-    cards:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="11" height="15" rx="2"/><path d="M10 4.4 11 3.6a2 2 0 0 1 2.8.3l6.3 8.1a2 2 0 0 1-.3 2.8l-4.4 3.5"/></svg>'
+    cards:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="11" height="15" rx="2"/><path d="M10 4.4 11 3.6a2 2 0 0 1 2.8.3l6.3 8.1a2 2 0 0 1-.3 2.8l-4.4 3.5"/></svg>',
+    gem:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12l4 6-10 12L2 9z" fill="#3ddc84"/><path d="M2 9h20M12 21 8 9l4-6 4 6z" fill="none" stroke="#1f8f52" stroke-width="1.2" stroke-linejoin="round"/><path d="M6 3 8 9M18 3l-2 6" stroke="#1f8f52" stroke-width="1.2"/></svg>',
+    bomb:'<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="14" r="7" fill="#ff4d5e"/><path d="M15 8.5 17.5 6" stroke="#ff4d5e" stroke-width="2.2" stroke-linecap="round"/><path d="M18.5 5l1.5-1.5M19.5 7.5h2M17 3V1.5" stroke="#ffcf80" stroke-width="1.6" stroke-linecap="round"/><circle cx="8.5" cy="11.5" r="1.8" fill="#ffb3ba"/></svg>'
   };
   var TABS = [
     {id:'coinflip', label:'Coinflip', icon:ICON.coin},
     {id:'dice', label:'Dice', icon:ICON.dice},
-    {id:'plinko', label:'Plinko', icon:ICON.plinko, soon:true},
-    {id:'mines', label:'Mines', icon:ICON.mines, soon:true},
+    {id:'plinko', label:'Plinko', icon:ICON.plinko},
+    {id:'mines', label:'Mines', icon:ICON.mines},
     {id:'blackjack', label:'Blackjack', icon:ICON.cards, soon:true}
   ];
 
@@ -163,13 +211,13 @@
     var me = state.me, auth = ls(STORE);
     if(auth && !me && state.meError){
       var et = el('div', 'gm-account-txt');
-      et.appendChild(el('b', null, 'Couldn\u2019t load your points'));
+      et.appendChild(el('b', null, 'Couldn’t load your points'));
       et.appendChild(el('span', 'gm-err-detail', state.meError));
       bar.appendChild(et);
-      var retry = el('button', 'gm-twitch gm-retry', 'Try again'); retry.type = 'button';
+      var retry = btn('gm-twitch gm-retry', 'Try again');
       retry.addEventListener('click', function(){ state.meError = ''; loadMe(); });
       bar.appendChild(retry);
-      var lo = el('button', 'gm-logout', 'Log out'); lo.type = 'button'; lo.addEventListener('click', logout);
+      var lo = btn('gm-logout', 'Log out'); lo.addEventListener('click', logout);
       bar.appendChild(lo);
       return bar;
     }
@@ -179,8 +227,7 @@
       t.appendChild(el('b', null, 'Log in to play'));
       t.appendChild(el('span', null, 'Your points are linked to your Twitch account.'));
       bar.appendChild(t);
-      var b = el('button', 'gm-twitch'); b.type = 'button';
-      b.innerHTML = ICON.twitch + '<span>Log in with Twitch</span>';
+      var b = btn('gm-twitch', ICON.twitch + '<span>Log in with Twitch</span>');
       b.addEventListener('click', login);
       bar.appendChild(b);
       if(state.notice){ bar.appendChild(el('p', 'gm-notice', state.notice)); state.notice = ''; }
@@ -193,7 +240,7 @@
     who.appendChild(av);
     var nm = el('div', 'gm-account-txt');
     nm.appendChild(el('b', null, me.user.name));
-    var out = el('button', 'gm-logout', 'Log out'); out.type = 'button'; out.addEventListener('click', logout);
+    var out = btn('gm-logout', 'Log out'); out.addEventListener('click', logout);
     nm.appendChild(out);
     who.appendChild(nm);
     bar.appendChild(who);
@@ -203,13 +250,20 @@
     bar.appendChild(bal);
     return bar;
   }
+  function setBalance(v, up){
+    if(!state.me) return;
+    state.me.balance = v;
+    var b = root.querySelector('.gm-balance-val');
+    if(!b) return;
+    b.textContent = fmt(v);
+    if(up != null){ b.classList.remove('is-up', 'is-down'); void b.offsetWidth; b.classList.add(up ? 'is-up' : 'is-down'); }
+  }
 
   function renderTabs(){
     var tabs = el('div', 'gm-tabs'); tabs.setAttribute('role', 'tablist');
     TABS.forEach(function(t){
-      var b = el('button', 'gm-tab' + (state.game === t.id ? ' is-on' : '') + (t.soon ? ' is-soon' : '')); b.type = 'button';
+      var b = btn('gm-tab' + (state.game === t.id ? ' is-on' : '') + (t.soon ? ' is-soon' : ''), t.icon + '<span>' + t.label + '</span>' + (t.soon ? '<small>Soon</small>' : (t.id === 'mines' && state.minesGame ? '<i class="gm-tab-dot" title="Game in progress"></i>' : '')));
       b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(state.game === t.id));
-      b.innerHTML = t.icon + '<span>' + t.label + '</span>' + (t.soon ? '<small>Soon</small>' : '');
       if(t.soon) b.disabled = true;
       else b.addEventListener('click', function(){ if(state.busy) return; state.game = t.id; savePrefs(); render(); });
       tabs.appendChild(b);
@@ -217,55 +271,69 @@
     return tabs;
   }
 
+  /* ---------- board ---------- */
   function renderBoard(){
     var board = el('div', 'gm-board');
     var stage = el('div', 'gm-stage gm-stage--' + state.game);
     var controls = el('div', 'gm-controls');
-    if(state.game === 'coinflip') renderCoinStage(stage); else renderDiceStage(stage);
+    var g = state.game;
+    if(g === 'coinflip') renderCoinStage(stage);
+    else if(g === 'dice') renderDiceStage(stage);
+    else if(g === 'plinko') renderPlinkoStage(stage);
+    else renderMinesStage(stage);
 
-    /* bet amount */
-    var L = limits();
-    controls.appendChild(el('label', 'gm-label', 'Bet amount'));
-    var betRow = el('div', 'gm-bet');
-    var input = el('input', 'gm-bet-input'); input.type = 'number'; input.min = L.min; input.max = L.max; input.step = 1; input.inputMode = 'numeric';
-    input.value = state.bet; input.setAttribute('aria-label', 'Bet amount');
-    input.addEventListener('input', function(){ state.bet = Math.floor(Number(input.value) || 0); savePrefs(); updateSummary(); });
-    betRow.appendChild(input);
-    [['½', function(b){ return Math.floor(b / 2); }], ['2×', function(b){ return b * 2; }], ['Max', function(){ return Math.min(L.max, state.me ? state.me.balance : L.max); }]].forEach(function(x){
-      var q = el('button', 'gm-quick', x[0]); q.type = 'button';
-      q.addEventListener('click', function(){ state.bet = Math.max(L.min, Math.min(L.max, x[1](state.bet || L.min))); input.value = state.bet; savePrefs(); updateSummary(); });
-      betRow.appendChild(q);
-    });
-    controls.appendChild(betRow);
+    var activeMines = g === 'mines' && state.minesGame;
+    controls.appendChild(betInput(activeMines));
 
-    /* game options */
-    if(state.game === 'coinflip'){
+    if(g === 'coinflip'){
       controls.appendChild(el('label', 'gm-label', 'Pick a side'));
-      var sides = el('div', 'gm-sides');
+      var sides = el('div', 'gm-seg gm-seg--2');
       ['heads', 'tails'].forEach(function(s){
-        var b = el('button', 'gm-side' + (state.side === s ? ' is-on' : '')); b.type = 'button';
-        b.innerHTML = '<span class="gm-mini-coin gm-mini-coin--' + s + '">' + (s === 'heads' ? 'H' : 'T') + '</span>' + (s === 'heads' ? 'Heads' : 'Tails');
-        b.addEventListener('click', function(){ state.side = s; sides.querySelectorAll('.gm-side').forEach(function(x){ x.classList.toggle('is-on', x === b); }); });
+        var b = btn('gm-seg-btn' + (state.side === s ? ' is-on' : ''), '<span class="gm-mini-coin gm-mini-coin--' + s + '">' + (s === 'heads' ? 'H' : 'T') + '</span>' + (s === 'heads' ? 'Heads' : 'Tails'));
+        b.addEventListener('click', function(){ state.side = s; segOn(sides, b); });
         sides.appendChild(b);
       });
       controls.appendChild(sides);
-    } else {
+    } else if(g === 'dice'){
       var lab = el('label', 'gm-label'); lab.appendChild(document.createTextNode('Roll under ')); var tv = el('b', 'gm-target-val', String(state.target)); lab.appendChild(tv);
       controls.appendChild(lab);
       var range = el('input', 'gm-range'); range.type = 'range'; range.min = 5; range.max = 95; range.step = 1; range.value = state.target;
       range.setAttribute('aria-label', 'Roll under');
       range.addEventListener('input', function(){ state.target = Number(range.value); tv.textContent = range.value; savePrefs(); updateSummary(); updateDiceZone(); });
       controls.appendChild(range);
+    } else if(g === 'plinko'){
+      controls.appendChild(el('label', 'gm-label', 'Risk'));
+      var risks = el('div', 'gm-seg gm-seg--3');
+      ['low', 'medium', 'high'].forEach(function(r){
+        var b = btn('gm-seg-btn' + (state.risk === r ? ' is-on' : ''), r.charAt(0).toUpperCase() + r.slice(1));
+        b.addEventListener('click', function(){ if(state.busy) return; state.risk = r; savePrefs(); segOn(risks, b); rebuildPlinko(); updateSummary(); });
+        risks.appendChild(b);
+      });
+      controls.appendChild(risks);
+      controls.appendChild(el('label', 'gm-label', 'Rows'));
+      var rows = el('div', 'gm-seg gm-seg--3');
+      [8, 12, 16].forEach(function(n){
+        var b = btn('gm-seg-btn' + (state.rows === n ? ' is-on' : ''), String(n));
+        b.addEventListener('click', function(){ if(state.busy) return; state.rows = n; savePrefs(); segOn(rows, b); rebuildPlinko(); updateSummary(); });
+        rows.appendChild(b);
+      });
+      controls.appendChild(rows);
+    } else {
+      var ml = el('label', 'gm-label'); ml.appendChild(document.createTextNode('Mines ')); var mv = el('b', 'gm-target-val', String(activeMines ? state.minesGame.mines : state.minesCount)); ml.appendChild(mv);
+      controls.appendChild(ml);
+      var mr = el('input', 'gm-range'); mr.type = 'range'; mr.min = 1; mr.max = 24; mr.step = 1; mr.value = activeMines ? state.minesGame.mines : state.minesCount;
+      mr.setAttribute('aria-label', 'Number of mines'); mr.disabled = !!activeMines;
+      mr.addEventListener('input', function(){ state.minesCount = Number(mr.value); mv.textContent = mr.value; savePrefs(); updateSummary(); });
+      controls.appendChild(mr);
     }
 
-    /* summary */
     var sum = el('div', 'gm-summary');
-    sum.innerHTML = '<div><span>Win chance</span><b data-k="chance"></b></div><div><span>Multiplier</span><b data-k="mult"></b></div><div><span>Win</span><b data-k="win"></b></div>';
+    sum.innerHTML = '<div><span data-l="a"></span><b data-k="a"></b></div><div><span data-l="b"></span><b data-k="b"></b></div><div><span data-l="c"></span><b data-k="c"></b></div>';
     controls.appendChild(sum);
 
     var play = el('button', 'gm-play'); play.type = 'button';
-    play.textContent = state.game === 'coinflip' ? 'Flip coin' : 'Roll dice';
     if(!state.me){ play.textContent = 'Log in with Twitch to play'; play.addEventListener('click', login); }
+    else if(g === 'mines'){ play.addEventListener('click', activeMines ? minesCashout : minesStart); }
     else play.addEventListener('click', doPlay);
     controls.appendChild(play);
     var msg = el('p', 'gm-msg'); msg.setAttribute('role', 'status'); msg.setAttribute('aria-live', 'polite');
@@ -273,17 +341,69 @@
 
     board.appendChild(stage);
     board.appendChild(controls);
-    setTimeout(updateSummary);
+    setTimeout(function(){ updateSummary(); updatePlayButton(); });
     return board;
   }
+  function segOn(group, b){ group.querySelectorAll('.gm-seg-btn').forEach(function(x){ x.classList.toggle('is-on', x === b); }); }
 
+  function betInput(locked){
+    var L = limits(), wrap = el('div', 'gm-field');
+    wrap.appendChild(el('label', 'gm-label', 'Bet amount'));
+    var row = el('div', 'gm-bet');
+    var input = el('input', 'gm-bet-input'); input.type = 'number'; input.min = L.min; input.max = L.max; input.step = 1; input.inputMode = 'numeric';
+    input.value = locked ? state.minesGame.bet : state.bet; input.setAttribute('aria-label', 'Bet amount'); input.disabled = !!locked;
+    input.addEventListener('input', function(){ state.bet = Math.floor(Number(input.value) || 0); savePrefs(); updateSummary(); });
+    row.appendChild(input);
+    [['½', function(b){ return Math.floor(b / 2); }], ['2×', function(b){ return b * 2; }], ['Max', function(){ return Math.min(L.max, state.me ? state.me.balance : L.max); }]].forEach(function(x){
+      var q = btn('gm-quick', x[0]); q.disabled = !!locked;
+      q.addEventListener('click', function(){ state.bet = Math.max(L.min, Math.min(L.max, x[1](state.bet || L.min))); input.value = state.bet; savePrefs(); updateSummary(); });
+      row.appendChild(q);
+    });
+    wrap.appendChild(row);
+    return wrap;
+  }
+
+  function shortMult(m){ return m >= 10 ? String(Math.floor(m)) : m >= 1 ? String(Math.floor(m * 10) / 10) : String(Math.floor(m * 10) / 10).replace(/^0/, ''); }
+  function multText(m){ return (m >= 100 ? Math.round(m) : m >= 10 ? m.toFixed(1) : m.toFixed(2)) + '×'; }
   function updateSummary(){
-    var m = mult(), b = state.bet || 0;
-    var q = function(k){ return root.querySelector('.gm-summary [data-k="' + k + '"]'); };
-    if(!q('chance')) return;
-    q('chance').textContent = chance() + '%';
-    q('mult').textContent = m.toFixed(2) + '×';
-    q('win').textContent = fmt(Math.floor(b * m));
+    var cell = function(k, label, val){ var l = root.querySelector('.gm-summary [data-l="' + k + '"]'), v = root.querySelector('.gm-summary [data-k="' + k + '"]'); if(l){ l.textContent = label; v.textContent = val; } };
+    var b = state.bet || 0, g = state.game, maxWin = limits().maxWin || Infinity;
+    if(g === 'coinflip' || g === 'dice'){
+      var m = g === 'coinflip' ? 2 * (1 - EDGE) : Math.floor(100 * (1 - EDGE) / state.target * 10000) / 10000;
+      cell('a', 'Win chance', (g === 'coinflip' ? 50 : state.target) + '%');
+      cell('b', 'Multiplier', m.toFixed(2) + '×');
+      cell('c', 'Win', fmt(Math.min(Math.floor(b * m), maxWin)));
+    } else if(g === 'plinko'){
+      var t = PLINKO[state.rows][state.risk], top = Math.max.apply(null, t);
+      cell('a', 'Top', multText(top));
+      cell('b', 'Lowest', multText(Math.min.apply(null, t)));
+      cell('c', 'Max win', fmt(Math.min(Math.floor(b * top), maxWin)));
+    } else {
+      var gm = state.minesGame;
+      if(gm){
+        cell('a', 'Gems found', gm.revealed.length + ' / ' + (25 - gm.mines));
+        cell('b', 'Next tile', gm.next ? gm.next.toFixed(2) + '×' : '—');
+        cell('c', 'Cash out', fmt(gm.payoutNow));
+      } else {
+        var first = minesMult(state.minesCount, 1);
+        cell('a', 'Safe tiles', String(25 - state.minesCount));
+        cell('b', 'First tile', first.toFixed(2) + '×');
+        cell('c', 'Win (1 tile)', fmt(Math.floor(b * first)));
+      }
+    }
+  }
+  function updatePlayButton(){
+    var p = root.querySelector('.gm-play');
+    if(!p || !state.me) return;
+    var g = state.game;
+    if(g === 'coinflip') p.textContent = 'Flip coin';
+    else if(g === 'dice') p.textContent = 'Roll dice';
+    else if(g === 'plinko') p.textContent = 'Drop ball';
+    else if(state.minesGame){
+      p.textContent = state.minesGame.revealed.length ? 'Cash out ' + fmt(state.minesGame.payoutNow) : 'Pick a tile';
+      p.disabled = !state.minesGame.revealed.length || state.busy;
+      p.classList.add('is-cashout');
+    } else { p.textContent = 'Start game'; p.disabled = state.busy; p.classList.remove('is-cashout'); }
   }
 
   /* --- coinflip stage --- */
@@ -299,19 +419,16 @@
   function flipTo(side, done){
     var coin = root.querySelector('.gm-coin');
     var showingTails = coinTurns % 2 === 1;
-    var turns = 8 + ((side === 'tails') !== showingTails ? 1 : 0);
-    coinTurns += turns;
-    var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    coinTurns += 8 + ((side === 'tails') !== showingTails ? 1 : 0);
     if(!coin){ done(); return; }
     coin.classList.add('is-flipping');
     coin.style.transform = 'rotateY(' + (coinTurns * 180) + 'deg)';
-    setTimeout(function(){ coin.classList.remove('is-flipping'); done(); }, reduce ? 50 : 1300);
+    setTimeout(function(){ coin.classList.remove('is-flipping'); done(); }, reduceMotion() ? 50 : 1300);
   }
 
   /* --- dice stage --- */
   function renderDiceStage(stage){
-    var num = el('div', 'gm-roll', '—');
-    stage.appendChild(num);
+    stage.appendChild(el('div', 'gm-roll', '—'));
     var track = el('div', 'gm-track');
     track.innerHTML = '<div class="gm-zone gm-zone--win"></div><div class="gm-zone gm-zone--lose"></div><div class="gm-marker"><span></span></div>' +
       '<div class="gm-ticks"><span>0</span><span>25</span><span>50</span><span>75</span><span>100</span></div>';
@@ -326,11 +443,10 @@
   }
   function rollTo(roll, win, done){
     var marker = root.querySelector('.gm-marker'), num = root.querySelector('.gm-roll');
-    var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if(!marker){ done(); return; }
     marker.classList.remove('is-win', 'is-lose');
     marker.style.left = roll + '%';
-    var t0 = performance.now(), dur = reduce ? 1 : 700;
+    var t0 = performance.now(), dur = reduceMotion() ? 1 : 700;
     (function tick(now){
       var k = Math.min(1, (now - t0) / dur);
       num.textContent = (k < 1 ? Math.random() * 100 : roll).toFixed(2);
@@ -339,7 +455,177 @@
     })(t0);
   }
 
-  /* --- play --- */
+  /* --- plinko stage --- */
+  // Geometry in % of the board: n rows of pegs (row i has i+3 pegs), n+1 slots underneath.
+  function plinkoGeo(n){ var w = 100 / (n + 1); return {w:w, top:5, h:(84 - 5) / (n - 1)}; }
+  function renderPlinkoStage(stage){
+    var board = el('div', 'gm-plinko');
+    stage.appendChild(board);
+    stage.appendChild(el('div', 'gm-result', ' '));
+    buildPlinko(board);
+  }
+  function rebuildPlinko(){ var b = root.querySelector('.gm-plinko'); if(b) buildPlinko(b); }
+  function buildPlinko(board){
+    var n = state.rows, G = plinkoGeo(n), t = PLINKO[n][state.risk], top = Math.max.apply(null, t);
+    board.innerHTML = '';
+    board.style.setProperty('--peg', (n === 16 ? 7 : n === 12 ? 8 : 10) + 'px');
+    for(var i = 0; i < n; i++){
+      for(var j = 0; j < i + 3; j++){
+        var p = el('span', 'gm-peg');
+        p.style.left = (50 + (j - (i + 2) / 2) * G.w) + '%';
+        p.style.top = (G.top + i * G.h) + '%';
+        board.appendChild(p);
+      }
+    }
+    var slots = el('div', 'gm-slots gm-slots--' + n);
+    t.forEach(function(m, k){
+      var s = el('span', 'gm-slot');
+      s.appendChild(el('b', 'gm-slot-full', multText(m).replace('×', '')));
+      s.appendChild(el('b', 'gm-slot-short', shortMult(m)));
+      var heat = Math.min(1, Math.log(m + 1) / Math.log(top + 1));
+      s.style.setProperty('--heat', heat.toFixed(3));
+      s.title = m + '×';
+      s.dataset.k = k;
+      slots.appendChild(s);
+    });
+    slots.style.gridTemplateColumns = 'repeat(' + (n + 1) + ', minmax(0,1fr))';
+    board.appendChild(slots);
+  }
+  function dropBall(path, slot, done){
+    var board = root.querySelector('.gm-plinko');
+    if(!board){ done(); return; }
+    var n = path.length, G = plinkoGeo(n);
+    var pts = [{x:50, y:G.top - G.h * 0.9}], r = 0;
+    for(var i = 0; i < n; i++){
+      pts.push({x:50 + (r - i / 2) * G.w, y:G.top + i * G.h - G.h * 0.32});
+      r += path[i];
+    }
+    pts.push({x:50 + (r - n / 2) * G.w, y:93});
+    var ball = el('span', 'gm-ball');
+    board.appendChild(ball);
+    var seg = reduceMotion() ? 0 : (n === 16 ? 95 : n === 12 ? 120 : 150), idx = 0, t0 = null;
+    function place(x, y){ ball.style.left = x + '%'; ball.style.top = y + '%'; }
+    place(pts[0].x, pts[0].y);
+    if(!seg){ place(pts[pts.length - 1].x, pts[pts.length - 1].y); land(); return; }
+    function step(now){
+      if(t0 == null) t0 = now;
+      var k = (now - t0) / seg;
+      if(k >= 1){ idx++; t0 = now; k = 0; if(idx >= pts.length - 1){ place(pts[pts.length - 1].x, pts[pts.length - 1].y); land(); return; } }
+      var a = pts[idx], b = pts[idx + 1];
+      // x moves smoothly, y falls with a small hop off the peg
+      var x = a.x + (b.x - a.x) * k;
+      var y = a.y + (b.y - a.y) * (k * k) - Math.sin(Math.PI * k) * G.h * 0.25 * (idx > 0 ? 1 : 0);
+      place(x, y);
+      requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+    function land(){
+      var s = board.querySelector('.gm-slot[data-k="' + slot + '"]');
+      if(s){ s.classList.remove('is-hit'); void s.offsetWidth; s.classList.add('is-hit'); }
+      setTimeout(function(){ ball.remove(); }, 450);
+      done();
+    }
+  }
+
+  /* --- mines stage --- */
+  function renderMinesStage(stage){
+    var grid = el('div', 'gm-mines');
+    for(var t = 0; t < 25; t++){
+      var b = btn('gm-tile', '', 'Tile ' + (t + 1));
+      b.dataset.t = t;
+      b.addEventListener('click', onTile);
+      grid.appendChild(b);
+    }
+    stage.appendChild(grid);
+    stage.appendChild(el('div', 'gm-result', ' '));
+    setTimeout(paintMines);
+  }
+  function paintMines(){
+    var grid = root.querySelector('.gm-mines');
+    if(!grid) return;
+    var gm = state.minesGame, fin = state.minesBoard;
+    grid.classList.toggle('is-live', !!gm);
+    grid.querySelectorAll('.gm-tile').forEach(function(b){
+      var t = Number(b.dataset.t);
+      b.className = 'gm-tile'; b.innerHTML = '';
+      if(gm){
+        if(gm.revealed.indexOf(t) > -1){ b.classList.add('is-gem'); b.innerHTML = ICON.gem; }
+        b.disabled = gm.revealed.indexOf(t) > -1 || state.busy;
+      } else if(fin){
+        if(fin.layout.indexOf(t) > -1){ b.classList.add('is-mine'); b.innerHTML = ICON.bomb; if(t === fin.hit) b.classList.add('is-hit'); }
+        else { b.classList.add('is-gem'); b.innerHTML = ICON.gem; }
+        if(fin.revealed.indexOf(t) === -1 && t !== fin.hit) b.classList.add('is-dim');
+        b.disabled = true;
+      } else b.disabled = true;
+    });
+  }
+  function onTile(e){
+    var t = Number(e.currentTarget.dataset.t);
+    if(!state.minesGame || state.busy) return;
+    state.busy = true; setMsg('');
+    e.currentTarget.classList.add('is-pending');
+    api('POST', '/mines/reveal', {tile:t}).then(function(r){
+      state.busy = false;
+      if(r.bust){
+        state.minesBoard = {layout:r.layout, revealed:r.revealed, hit:r.tile};
+        var bet = state.minesGame.bet; state.minesGame = null;
+        pushHistory('mines', bet, 0, 0, {mines:r.layout.length, layout:r.layout, revealed:r.revealed, hit:r.tile});
+        setResult('Boom! You hit a mine and lost ' + fmt(bet), 'lose');
+        afterMinesChange(false);
+      } else if(r.cashout) finishCashout(r);
+      else { state.minesGame = r.mines; afterMinesChange(); }
+    }).catch(function(x){ state.busy = false; minesError(x); });
+  }
+  function minesStart(){
+    if(state.busy || !state.me) return;
+    var L = limits(), bet = Math.floor(state.bet);
+    if(!(bet >= L.min && bet <= L.max)){ setMsg('Bets go from ' + fmt(L.min) + ' to ' + fmt(L.max) + ' ' + state.pointsName + '.', 'err'); return; }
+    if(bet > state.me.balance){ setMsg(ERRORS.not_enough_points, 'err'); return; }
+    state.busy = true; setMsg(''); setResult(' ');
+    api('POST', '/mines/start', {bet:bet, mines:state.minesCount}).then(function(r){
+      state.busy = false; state.minesGame = r.mines; state.minesBoard = null;
+      setBalance(r.balance, false);
+      if(state.me.limits) state.me.limits.wageredToday = r.wageredToday;
+      setResult('Pick tiles to find gems — cash out any time.', '');
+      afterMinesChange(); updateRulesInPlace();
+    }).catch(function(x){ state.busy = false; minesError(x); });
+  }
+  function minesCashout(){
+    if(state.busy || !state.minesGame || !state.minesGame.revealed.length) return;
+    state.busy = true; setMsg(''); updatePlayButton();
+    api('POST', '/mines/cashout', {}).then(function(r){ state.busy = false; finishCashout(r); })
+      .catch(function(x){ state.busy = false; minesError(x); });
+  }
+  function finishCashout(r){
+    var bet = state.minesGame ? state.minesGame.bet : 0;
+    state.minesBoard = {layout:r.layout, revealed:r.revealed, hit:null};
+    state.minesGame = null;
+    setBalance(r.balance, true);
+    pushHistory('mines', bet, r.payout, r.mult, {mines:r.layout.length, layout:r.layout, revealed:r.revealed});
+    setResult('You cashed out ' + fmt(r.payout) + ' (' + r.mult.toFixed(2) + '×)', 'win');
+    afterMinesChange(true);
+  }
+  function afterMinesChange(finished){
+    var bet = root.querySelector('.gm-bet-input'), mr = root.querySelector('.gm-stage--mines + .gm-controls .gm-range');
+    var live = !!state.minesGame;
+    root.querySelectorAll('.gm-controls .gm-quick').forEach(function(q){ q.disabled = live; });
+    if(bet){ bet.disabled = live; if(live) bet.value = state.minesGame.bet; else bet.value = state.bet; }
+    if(mr) mr.disabled = live;
+    var tab = root.querySelector('.gm-tab.is-on'); if(tab){ var d = tab.querySelector('.gm-tab-dot'); if(live && !d){ tab.insertAdjacentHTML('beforeend', '<i class="gm-tab-dot" title="Game in progress"></i>'); } else if(!live && d) d.remove(); }
+    var p = root.querySelector('.gm-play');
+    if(p){ var c = p.cloneNode(true); p.replaceWith(c); c.addEventListener('click', live ? minesCashout : minesStart); }
+    paintMines(); updateSummary(); updatePlayButton();
+    if(finished != null){ renderListsInPlace(); setTimeout(loadFeed, 800); }
+  }
+  function minesError(x){
+    if(x.code === 'game_active' && x.data && x.data.mines){ state.minesGame = x.data.mines; afterMinesChange(); return; }
+    if(x.code === 'no_game'){ state.minesGame = null; afterMinesChange(); }
+    if(x.code === 'not_enough_points' && x.data && x.data.balance != null) setBalance(x.data.balance);
+    paintMines(); updatePlayButton();
+    setMsg(ERRORS[x.code] || 'Something went wrong. Try again.', 'err');
+  }
+
+  /* --- play (single-round games) --- */
   var ERRORS = {
     not_enough_points:'You don’t have enough points for this bet.',
     daily_limit:'You reached today’s betting limit. Come back tomorrow!',
@@ -350,6 +636,10 @@
   };
   function setMsg(text, kind){ var m = root.querySelector('.gm-msg'); if(m){ m.textContent = text || ''; m.className = 'gm-msg' + (kind ? ' is-' + kind : ''); } }
   function setResult(text, kind){ var r = root.querySelector('.gm-result'); if(r){ r.textContent = text; r.className = 'gm-result' + (kind ? ' is-' + kind : ''); } }
+  function pushHistory(game, bet, payout, mult, detail){
+    state.me.history.unshift({game:game, bet:bet, payout:payout, mult:mult, detail:JSON.stringify(detail), ts:Date.now()});
+    state.me.history = state.me.history.slice(0, 15);
+  }
 
   function doPlay(){
     if(state.busy || !state.me) return;
@@ -357,51 +647,45 @@
     if(!(bet >= L.min && bet <= L.max)){ setMsg('Bets go from ' + fmt(L.min) + ' to ' + fmt(L.max) + ' ' + state.pointsName + '.', 'err'); return; }
     if(bet > state.me.balance){ setMsg(ERRORS.not_enough_points, 'err'); return; }
     state.busy = true; setMsg(''); setResult(' ');
-    var btn = root.querySelector('.gm-play'); btn.disabled = true;
+    var playBtn = root.querySelector('.gm-play'); playBtn.disabled = true;
     root.classList.add('is-busy');
-    var body = {game:state.game, bet:bet};
-    if(state.game === 'coinflip') body.side = state.side; else body.target = state.target;
-    var game = state.game;
+    var game = state.game, body = {game:game, bet:bet};
+    if(game === 'coinflip') body.side = state.side;
+    else if(game === 'dice') body.target = state.target;
+    else { body.rows = state.rows; body.risk = state.risk; }
     api('POST', '/play', body).then(function(r){
       var finish = function(){
-        state.busy = false; root.classList.remove('is-busy'); btn.disabled = false;
-        state.me.balance = r.balance;
+        state.busy = false; root.classList.remove('is-busy'); playBtn.disabled = false;
         if(state.me.limits) state.me.limits.wageredToday = r.wageredToday;
-        state.me.history.unshift({game:game, bet:bet, payout:r.payout, mult:r.win ? r.mult : 0, detail:JSON.stringify(r.result), ts:Date.now()});
-        state.me.history = state.me.history.slice(0, 15);
-        var balEl = root.querySelector('.gm-balance-val'); if(balEl){ balEl.textContent = fmt(r.balance); balEl.classList.remove('is-up', 'is-down'); void balEl.offsetWidth; balEl.classList.add(r.win ? 'is-up' : 'is-down'); }
-        if(r.win) setResult('You won ' + fmt(r.payout) + ' (' + r.mult.toFixed(2) + '×)', 'win');
+        pushHistory(game, bet, r.payout, r.win ? r.mult : 0, r.result);
+        setBalance(r.balance, r.payout >= bet);
+        if(game === 'plinko') setResult((r.payout >= bet ? 'You won ' : 'You got back ') + fmt(r.payout) + ' (' + r.mult + '×)', r.payout >= bet ? 'win' : 'lose');
+        else if(r.win) setResult('You won ' + fmt(r.payout) + ' (' + r.mult.toFixed(2) + '×)', 'win');
         else setResult(game === 'coinflip' ? 'It was ' + r.result.side + ' — you lost ' + fmt(bet) : 'Rolled ' + r.result.roll.toFixed(2) + ' — you lost ' + fmt(bet), 'lose');
         renderListsInPlace(); updateRulesInPlace();
         setTimeout(loadFeed, 800);
       };
-      if(game === 'coinflip') flipTo(r.result.side, finish); else rollTo(r.result.roll, r.win, finish);
+      if(game === 'coinflip') flipTo(r.result.side, finish);
+      else if(game === 'dice') rollTo(r.result.roll, r.win, finish);
+      else dropBall(r.result.path, r.result.slot, finish);
     }).catch(function(e){
-      state.busy = false; root.classList.remove('is-busy'); btn.disabled = false;
-      if(e.code === 'not_enough_points' && e.data && e.data.balance != null){ state.me.balance = e.data.balance; var b = root.querySelector('.gm-balance-val'); if(b) b.textContent = fmt(e.data.balance); }
+      state.busy = false; root.classList.remove('is-busy'); playBtn.disabled = false;
+      if(e.code === 'not_enough_points' && e.data && e.data.balance != null) setBalance(e.data.balance);
       setMsg(ERRORS[e.code] || 'Something went wrong, no result. Try again.', 'err');
     });
   }
 
   /* --- rules & lists --- */
-  function renderRules(){
-    var r = el('div', 'gm-rules');
-    fillRules(r);
-    return r;
-  }
+  function renderRules(){ var r = el('div', 'gm-rules'); fillRules(r); return r; }
   function fillRules(r){
     var L = limits();
     r.innerHTML = '';
-    var items = ['Min bet ' + fmt(L.min), 'Max bet ' + fmt(L.max), 'Daily limit ' + fmt(L.daily) + (state.me && L.wageredToday != null ? ' (' + fmt(L.wageredToday) + ' used today)' : ''), '2% house edge', 'Points have no cash value'];
+    var items = ['Min bet ' + fmt(L.min), 'Max bet ' + fmt(L.max), 'Daily limit ' + fmt(L.daily) + (state.me && L.wageredToday != null ? ' (' + fmt(L.wageredToday) + ' used today)' : ''), '~2% house edge', 'Points have no cash value'];
     items.forEach(function(t){ r.appendChild(el('span', 'gm-chip', t)); });
   }
   function updateRulesInPlace(){ var r = root.querySelector('.gm-rules'); if(r) fillRules(r); }
 
-  function renderLists(){
-    var wrap = el('div', 'gm-lists');
-    fillLists(wrap);
-    return wrap;
-  }
+  function renderLists(){ var wrap = el('div', 'gm-lists'); fillLists(wrap); return wrap; }
   function renderListsInPlace(){ var w = root.querySelector('.gm-lists'); if(w) fillLists(w); }
   function fillLists(wrap){
     wrap.innerHTML = '';
@@ -415,12 +699,11 @@
     if(!rows || !rows.length){ box.appendChild(el('p', 'gm-empty', empty)); return box; }
     var ul = el('ul');
     rows.forEach(function(x){
-      var li = el('li');
-      var g = el('span', 'gm-li-game', GAME_NAMES[x.game] || x.game);
-      var who = showName ? el('span', 'gm-li-name', x.name) : el('span', 'gm-li-name', detailText(x));
-      var res = el('span', 'gm-li-res ' + (x.payout > 0 ? 'is-win' : 'is-lose'), x.payout > 0 ? '+' + fmt(x.payout - x.bet) : '−' + fmt(x.bet));
-      var meta = el('span', 'gm-li-meta', (x.payout > 0 ? Number(x.mult).toFixed(2) + '× · ' : '') + ago(x.ts));
-      li.appendChild(g); li.appendChild(who); li.appendChild(res); li.appendChild(meta);
+      var li = el('li'), up = x.payout >= x.bet && x.payout > 0;
+      li.appendChild(el('span', 'gm-li-game', GAME_NAMES[x.game] || x.game));
+      li.appendChild(el('span', 'gm-li-name', showName ? x.name : detailText(x)));
+      li.appendChild(el('span', 'gm-li-res ' + (up ? 'is-win' : 'is-lose'), up ? '+' + fmt(x.payout - x.bet) : '−' + fmt(x.bet - x.payout)));
+      li.appendChild(el('span', 'gm-li-meta', (x.mult > 0 ? Number(x.mult).toFixed(2) + '× · ' : '') + ago(x.ts)));
       ul.appendChild(li);
     });
     box.appendChild(ul);
@@ -430,6 +713,8 @@
     var d = {}; try{ d = JSON.parse(x.detail || '{}'); }catch(e){}
     if(x.game === 'coinflip') return 'Picked ' + (d.pick || '?') + ', got ' + (d.side || '?');
     if(x.game === 'dice') return 'Rolled ' + Number(d.roll).toFixed(2) + ' (under ' + d.target + ')';
+    if(x.game === 'plinko') return d.rows + ' rows · ' + d.risk + ' risk';
+    if(x.game === 'mines') return d.hit != null ? 'Hit a mine (' + d.mines + ' mines)' : (d.revealed ? d.revealed.length : 0) + ' gems · ' + d.mines + ' mines';
     return 'Bet ' + fmt(x.bet);
   }
 
@@ -437,7 +722,11 @@
   function loadMe(){
     if(!ls(STORE)){ render(); return Promise.resolve(); }
     render();
-    return api('GET', '/me').then(function(r){ state.me = r; state.meError = ''; render(); }).catch(function(e){
+    return api('GET', '/me').then(function(r){
+      state.me = r; state.meError = '';
+      state.minesGame = r.mines || null;
+      render();
+    }).catch(function(e){
       if(e.code === 'unauthorized'){ render(); return; }
       var d = e.data || {};
       state.meError = d.detail ? d.detail : d.missing ? 'Games setup incomplete (' + d.missing.join(', ') + ')' : e.code === 'server' || e.code === 'setup' ? 'Server error' : 'Could not reach the games server. Check your connection and try again.';
@@ -453,7 +742,7 @@
   // Name of the channel's points ("points" by default), from the public StreamElements API.
   fetch('https://api.streamelements.com/kappa/v2/channels/' + CONFIG.SE_CHANNEL).then(function(r){ return r.json(); })
     .then(function(c){ return fetch('https://api.streamelements.com/kappa/v2/loyalty/' + c._id).then(function(r){ return r.json(); }); })
-    .then(function(d){ var n = (d && d.loyalty && d.loyalty.name) || (d && d.name); if(n && !state.busy){ state.pointsName = n; var l = root.querySelector('.gm-balance-label'); if(l) l.textContent = 'Your ' + n; } })
+    .then(function(d){ var n = (d && d.loyalty && d.loyalty.name) || (d && d.name); if(n){ state.pointsName = n; var l = root.querySelector('.gm-balance-label'); if(l) l.textContent = 'Your ' + n; } })
     .catch(function(){});
 
   handleCallback().then(function(){
