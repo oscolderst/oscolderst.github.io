@@ -18,7 +18,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/png" sizes="32x32" href="/assets/img/favicon-32.png?v=3">
 <link rel="icon" type="image/png" sizes="64x64" href="/assets/img/favicon-64.png?v=3">
-<link rel="stylesheet" href="/assets/site.css?v=20261210z">
+<link rel="stylesheet" href="/assets/site.css?v=20261210za">
 <link rel="stylesheet" href="/assets/sidebar.css?v=20261210z">
 <link rel="stylesheet" href="/assets/support-chat.css?v=20261210c">
 </head>
@@ -41,16 +41,20 @@
 
 <main>
   <section class="clips" id="clips">
-    <h2 class="sr-only">Top Clips</h2>
+    <h2 class="sr-only">Clips</h2>
 
     <div class="clip-filters" role="tablist" aria-label="Filter clips">
-      <button class="filter-tab active" data-filter="top" type="button">
-        <span class="tab-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 .49-9.36L1 10"></path></svg></span>
+      <button class="filter-tab active" data-filter="latest" type="button" role="tab" aria-selected="true">
+        <span class="tab-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg></span>
+        <span class="tab-text"><span class="tab-title">Latest</span><span class="tab-sub">Newest clips</span></span>
+      </button>
+      <button class="filter-tab" data-filter="top" type="button" role="tab" aria-selected="false">
+        <span class="tab-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"></polyline><polyline points="17 6 23 6 23 12"></polyline></svg></span>
         <span class="tab-text"><span class="tab-title">Most Viewed</span><span class="tab-sub">Top 6 by views</span></span>
       </button>
-      <button class="filter-tab" data-filter="all" type="button">
+      <button class="filter-tab" data-filter="all" type="button" role="tab" aria-selected="false">
         <span class="tab-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg></span>
-        <span class="tab-text"><span class="tab-title">All</span><span class="tab-sub">See all clips</span></span>
+        <span class="tab-text"><span class="tab-title">All</span><span class="tab-sub">Every clip, newest first</span></span>
         <span class="tab-count" id="allCount">&mdash;</span>
       </button>
     </div>
@@ -73,6 +77,6 @@
 <script src="/assets/age-gate.js?v=20261126"></script>
 <script src="/assets/sidebar.js?v=20261210za"></script>
 <script src="/assets/support-chat.js?v=20261210s"></script>
-<script src="/assets/clips.js?v=20261126"></script>
+<script src="/assets/clips.js?v=20261210a"></script>
 </body>
 </html>
