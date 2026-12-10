@@ -39,6 +39,7 @@
 
 <h2>2. Data oscolderst receives</h2>
 <p>Only what you choose to send. If you email <a href="mailto:oscolderst@gmail.com">oscolderst@gmail.com</a>, we receive your email address and your message and use them only to reply to you.</p>
+<p>If you play on the <strong>Games</strong> page, you log in with Twitch and we receive your Twitch user ID, username, display name and profile picture. We keep a record of each bet (your Twitch username and display name, the game, the amount, the result and the time) to run the games, enforce the betting limits and show the recent bets and top wins lists, where your display name is visible to other visitors. Your channel points balance is read from and updated on StreamElements.</p>
 <p>If you use the <strong>support chat</strong> (the chat button in the bottom-right corner), you log in with Discord and we receive your Discord user ID, username, display name and avatar, plus the messages and any images (such as screenshots) you send. Your messages and images are kept in a private thread on the oscolderst Discord server, visible only to the oscolderst team, and are used only to answer your request. The thread is kept so you can come back to the conversation; ask us at any time to delete it.</p>
 
 <h2>3. What is stored in your browser</h2>
@@ -48,6 +49,8 @@
   <li><code>oscolderst_twitch_ok</code> &mdash; remembers that you chose to load the Twitch player, so it loads directly next time.</li>
   <li><code>oscolderst_twitch_user</code> &mdash; only if you log in with Twitch on the Shop page: your Twitch username, so your points show on your next visit. Removed when you log out.</li>
   <li><code>oscolderst_support</code> &mdash; only if you log in to the support chat: a signed session with your Discord name and avatar, so you stay logged in to the chat for up to 30 days. Removed when you log out of the chat.</li>
+  <li><code>oscolderst_games</code> &mdash; only if you log in on the Games page: a signed session with your Twitch name and picture, so you stay logged in for up to 7 days. Removed when you log out.</li>
+  <li><code>oscolderst_games_prefs</code> &mdash; only if you play: your last game, bet amount and dice setting.</li>
   <li><code>oscolderst_support_seen</code> &mdash; only if you use the support chat: the last reply you have seen, so the chat button can show when there is a new one.</li>
 </ul>
 <p>You can delete them at any time by clearing this site&rsquo;s data in your browser settings. See the <a href="/cookies/">Cookie Policy</a> for details.</p>
@@ -62,6 +65,7 @@
   <li><strong>StreamElements</strong> &mdash; the Shop page loads the channel&rsquo;s store items and their images from StreamElements when it opens. Redeeming an item takes you to StreamElements. See the <a href="https://streamelements.com/privacy-policy" target="_blank" rel="noopener">StreamElements privacy policy</a>.</li>
   <li><strong>Log in with Twitch</strong> &mdash; on the Shop page you can log in with Twitch to see your channel points. Twitch only tells this site your Twitch username; the login key is cancelled straight after reading it. Your username is then looked up in StreamElements to show your points and rank, and is kept in your browser (<code>oscolderst_twitch_user</code>) until you log out. See the <a href="https://www.twitch.tv/p/legal/privacy-notice/" target="_blank" rel="noopener">Twitch privacy notice</a>.</li>
   <li><strong>Support chat (Discord and Cloudflare)</strong> &mdash; logging in to the support chat takes you to Discord, which tells this site your Discord identity. The login key is used once to read it and is not stored. Messages pass through a small service run on Cloudflare Workers, which stores only a link between your Discord ID and your ticket threads, and are kept on Discord. Images in the chat are loaded from Discord&rsquo;s servers. See the <a href="https://discord.com/privacy" target="_blank" rel="noopener">Discord privacy policy</a> and the <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener">Cloudflare privacy policy</a>.</li>
+  <li><strong>Games (Twitch, StreamElements and Cloudflare)</strong> &mdash; logging in on the Games page takes you to Twitch, which tells our games service (run on Cloudflare Workers) your Twitch identity; the login key is cancelled straight after. The service reads and changes your channel points through StreamElements and stores the bet records described above in a Cloudflare database. See the <a href="https://streamelements.com/privacy-policy" target="_blank" rel="noopener">StreamElements privacy policy</a> and the <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener">Cloudflare privacy policy</a>.</li>
   <li><strong>bonushunt.gg</strong> &mdash; the live bonus hunt widget (Home and Live) loads when the page opens and may set its own cookies. See the privacy information on <a href="https://bonushunt.gg/" target="_blank" rel="noopener">bonushunt.gg</a>.</li>
 </ul>
 
@@ -69,7 +73,7 @@
 <p>When you click an offer, the shop or a social network, you leave this site and that site&rsquo;s privacy policy applies. Affiliate links let the operator know you came from here, usually through a cookie on their own domain, so the sign-up can be attributed.</p>
 
 <h2>7. Your rights</h2>
-<p>Under the GDPR you have the right to access, correct, erase and restrict the processing of your personal data, and to object to it. As oscolderst only processes data you send by email or through the support chat, these rights apply to that data: just write to <a href="mailto:oscolderst@gmail.com">oscolderst@gmail.com</a>. You may also lodge a complaint with the Maltese data protection authority, the <a href="https://idpc.org.mt/" target="_blank" rel="noopener">Information and Data Protection Commissioner (IDPC)</a>, or with the authority in the EU country where you live.</p>
+<p>Under the GDPR you have the right to access, correct, erase and restrict the processing of your personal data, and to object to it. As oscolderst only processes data you send by email, through the support chat or through the Games page, these rights apply to that data: just write to <a href="mailto:oscolderst@gmail.com">oscolderst@gmail.com</a>. You may also lodge a complaint with the Maltese data protection authority, the <a href="https://idpc.org.mt/" target="_blank" rel="noopener">Information and Data Protection Commissioner (IDPC)</a>, or with the authority in the EU country where you live.</p>
 
 <h2>8. Children</h2>
 <p>The site is intended only for people aged 18 or over and does not knowingly collect data from minors.</p>
@@ -87,7 +91,7 @@
 </footer>
 
 <script src="/assets/age-gate.js?v=20261126"></script>
-<script src="/assets/sidebar.js?v=20261126"></script>
+<script src="/assets/sidebar.js?v=20261210"></script>
 <script src="/assets/support-chat.js?v=20261210c"></script>
 
 </body>
