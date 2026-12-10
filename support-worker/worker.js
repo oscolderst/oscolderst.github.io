@@ -1,7 +1,7 @@
 /* OSCOLDERST support chat — Cloudflare Worker.
  * Sits between the site's chat widget (assets/support-chat.js) and Discord:
  *  - checks the visitor's Discord login and gives the widget a signed session,
- *  - opens one private thread per visitor in the support channel,
+ *  - opens a private thread in the support channel for each ticket a visitor opens,
  *  - posts the visitor's messages there and returns the staff replies.
  *
  * Settings (Worker → Settings → Variables and Secrets):
@@ -10,21 +10,25 @@
  *   SUPPORT_CHANNEL_ID  text    ID of the #support channel
  *   STAFF_ROLE_ID       text    optional: role pinged when a new ticket opens
  *   ALLOWED_ORIGIN      text    https://oscolderst.com
- * Bindings: KV namespace bound as TICKETS (stores visitor id → thread id).
+ * Bindings: KV namespace bound as TICKETS (stores each visitor's list of ticket threads).
  *
- * Staff reply inside the thread on Discord. Messages starting with "//" are
- * internal notes and are not shown on the site. Archive the thread to close the ticket.
+ * Staff reply inside the thread on Discord. Messages starting with "//" are internal
+ * notes and are not shown on the site. Close the thread on Discord to close the ticket.
  */
 const API = 'https://discord.com/api/v10';
 const SESSION_DAYS = 30;
 const MAX_LEN = 1500;
+const MAX_OPEN = 3;       // open tickets per visitor
+const MAX_LISTED = 15;    // tickets shown in the list
+const TOPICS = ['Bonus code', 'Shop / points', 'Bonus Hunt', 'Something else'];
+const CLOSED_PREVIEW = 'This ticket has been resolved and closed.';
 
 export default {
   async fetch(req, env) {
     const origin = env.ALLOWED_ORIGIN || 'https://oscolderst.com';
     const cors = {
       'Access-Control-Allow-Origin': origin,
-      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+      'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type, Authorization',
       'Access-Control-Max-Age': '86400',
       'Vary': 'Origin'
@@ -36,6 +40,7 @@ export default {
     const path = new URL(req.url).pathname.replace(/\/+$/, '');
 
     try {
+      /* ---- login ---- */
       if (path === '/session' && req.method === 'POST') {
         const body = await req.json().catch(() => ({}));
         if (!body.access_token || typeof body.access_token !== 'string') return json({ error: 'bad_request' }, 400);
@@ -52,67 +57,137 @@ export default {
         return json({ session, user: { name: user.name, avatar: user.avatar } });
       }
 
-      if (path === '/messages') {
-        const user = await verify(env, req.headers.get('Authorization'));
-        if (!user) return json({ error: 'unauthorized' }, 401);
+      if (!path.startsWith('/tickets')) return json({ error: 'not_found' }, 404);
+      const user = await verify(env, req.headers.get('Authorization'));
+      if (!user) return json({ error: 'unauthorized' }, 401);
+      const list = await getList(env, user.id);
+      const parts = path.split('/').filter(Boolean); // ['tickets', id?, 'messages'?]
 
-        if (req.method === 'GET') {
-          const threadId = await env.TICKETS.get('u:' + user.id);
-          if (!threadId) return json({ status: 'none', messages: [] });
-          const t = await discord(env, 'GET', `/channels/${threadId}`);
-          if (t.status === 404) { await env.TICKETS.delete('u:' + user.id); return json({ status: 'none', messages: [] }); }
-          if (!t.ok) return json({ error: 'discord' }, 502);
-          const thread = await t.json();
-          const m = await discord(env, 'GET', `/channels/${threadId}/messages?limit=100`);
-          if (!m.ok) return json({ error: 'discord' }, 502);
-          const botId = await botUserId(env);
-          const messages = (await m.json()).reverse().map(x => mapMessage(x, botId)).filter(Boolean);
-          return json({ status: thread.thread_metadata && thread.thread_metadata.archived ? 'closed' : 'open', messages });
-        }
-
-        if (req.method === 'POST') {
-          const body = await req.json().catch(() => ({}));
-          const text = typeof body.text === 'string' ? body.text.trim() : '';
-          if (!text || text.length > MAX_LEN) return json({ error: 'bad_request' }, 400);
-
-          let threadId = await env.TICKETS.get('u:' + user.id);
-          if (threadId) {
-            const t = await discord(env, 'GET', `/channels/${threadId}`);
-            if (t.status === 404) threadId = null;
-            else if (t.ok) {
-              const thread = await t.json();
-              if (thread.thread_metadata && thread.thread_metadata.archived) {
-                await discord(env, 'PATCH', `/channels/${threadId}`, { archived: false, locked: false });
-                await discord(env, 'POST', `/channels/${threadId}/messages`, notice(env, `🔄 **${user.name}** reopened the ticket.`));
-              }
-            }
-          }
-          if (!threadId) {
-            const c = await discord(env, 'POST', `/channels/${env.SUPPORT_CHANNEL_ID}/threads`, {
-              name: ('ticket-' + user.username).slice(0, 90),
-              type: 12, // private thread
-              invitable: false,
-              auto_archive_duration: 10080
-            });
-            if (!c.ok) return json({ error: 'discord' }, 502);
-            threadId = (await c.json()).id;
-            await env.TICKETS.put('u:' + user.id, threadId);
-            await discord(env, 'POST', `/channels/${threadId}/messages`,
-              notice(env, `🎫 New ticket from **${user.name}** (@${user.username}, id ${user.id}) via oscolderst.com.\nReply here — your messages appear in their chat. Start a message with \`//\` for an internal note. Archive the thread to close the ticket.`, true));
-          }
-
-          const p = await discord(env, 'POST', `/channels/${threadId}/messages`, { content: text, allowed_mentions: { parse: [] } });
-          if (!p.ok) return json({ error: 'discord' }, 502);
-          const sent = await p.json();
-          return json({ message: { id: sent.id, author: 'me', text, ts: Date.parse(sent.timestamp) } });
-        }
+      /* ---- list tickets ---- */
+      if (parts.length === 1 && req.method === 'GET') {
+        const shown = list.slice(-MAX_LISTED);
+        const results = await Promise.all(shown.map(t => ticketSummary(env, t)));
+        const gone = shown.filter((t, i) => results[i] === null).map(t => t.id);
+        if (gone.length) await saveList(env, user.id, list.filter(t => !gone.includes(t.id)));
+        const tickets = results.filter(Boolean).sort((a, b) =>
+          (a.status === b.status ? 0 : a.status === 'open' ? -1 : 1) || b.updated - a.updated);
+        return json({ tickets });
       }
+
+      /* ---- open a new ticket ---- */
+      if (parts.length === 1 && req.method === 'POST') {
+        const body = await req.json().catch(() => ({}));
+        const text = cleanText(body.text);
+        if (!text) return json({ error: 'bad_request' }, 400);
+        const title = TOPICS.includes(body.topic) ? body.topic : 'Support';
+        const open = (await Promise.all(list.slice(-MAX_LISTED).map(t => ticketStatus(env, t.id)))).filter(s => s === 'open').length;
+        if (open >= MAX_OPEN) return json({ error: 'too_many_open' }, 429);
+
+        const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+        const c = await discord(env, 'POST', `/channels/${env.SUPPORT_CHANNEL_ID}/threads`, {
+          name: `${slug}-${user.username}`.slice(0, 90),
+          type: 12, // private thread
+          invitable: false,
+          auto_archive_duration: 10080
+        });
+        if (!c.ok) return json({ error: 'discord' }, 502);
+        const thread = await c.json();
+        list.push({ id: thread.id, title, created: Date.now() });
+        await saveList(env, user.id, list);
+        await discord(env, 'POST', `/channels/${thread.id}/messages`, notice(env,
+          `🎫 New **${title}** ticket from **${user.name}** (@${user.username}, id ${user.id}) via oscolderst.com.\n` +
+          `Reply here and your messages appear in their chat. Start a message with \`//\` for an internal note. ` +
+          `When it's solved, close the thread (thread menu → Close Thread).`, true));
+        const p = await discord(env, 'POST', `/channels/${thread.id}/messages`, { content: text, allowed_mentions: { parse: [] } });
+        if (!p.ok) return json({ error: 'discord' }, 502);
+        const sent = await p.json();
+        return json({ ticket: { id: thread.id, title, status: 'open', created: Date.now(), updated: Date.parse(sent.timestamp), preview: text, lastStaffId: null } });
+      }
+
+      /* ---- one ticket ---- */
+      const ticket = list.find(t => t.id === parts[1]);
+      if (!ticket) return json({ error: 'not_found' }, 404);
+
+      if (parts.length === 2 && req.method === 'GET') {
+        const status = await ticketStatus(env, ticket.id);
+        if (!status) return json({ error: 'not_found' }, 404);
+        const m = await discord(env, 'GET', `/channels/${ticket.id}/messages?limit=100`);
+        if (!m.ok) return json({ error: 'discord' }, 502);
+        const botId = await botUserId(env);
+        const messages = (await m.json()).reverse().map(x => mapMessage(x, botId)).filter(Boolean);
+        return json({ ticket: { id: ticket.id, title: ticket.title, status, created: ticket.created }, messages });
+      }
+
+      if (parts.length === 3 && parts[2] === 'messages' && req.method === 'POST') {
+        const body = await req.json().catch(() => ({}));
+        const text = cleanText(body.text);
+        if (!text) return json({ error: 'bad_request' }, 400);
+        const status = await ticketStatus(env, ticket.id);
+        if (status !== 'open') return json({ error: 'closed' }, 409);
+        const p = await discord(env, 'POST', `/channels/${ticket.id}/messages`, { content: text, allowed_mentions: { parse: [] } });
+        if (!p.ok) return json({ error: 'discord' }, 502);
+        const sent = await p.json();
+        return json({ message: { id: sent.id, author: 'me', text, ts: Date.parse(sent.timestamp) } });
+      }
+
+      /* ---- remove a closed ticket from the visitor's list (the Discord thread stays) ---- */
+      if (parts.length === 2 && req.method === 'DELETE') {
+        const status = await ticketStatus(env, ticket.id);
+        if (status === 'open') return json({ error: 'still_open' }, 409);
+        await saveList(env, user.id, list.filter(t => t.id !== ticket.id));
+        return json({ ok: true });
+      }
+
       return json({ error: 'not_found' }, 404);
     } catch (e) {
       return json({ error: 'server' }, 500);
     }
   }
 };
+
+function cleanText(t) {
+  t = typeof t === 'string' ? t.trim() : '';
+  return t && t.length <= MAX_LEN ? t : '';
+}
+
+/* KV holds u:<discord id> → JSON list of {id, title, created}. (Older single-thread values are a plain id.) */
+async function getList(env, uid) {
+  const raw = await env.TICKETS.get('u:' + uid);
+  if (!raw) return [];
+  if (/^\d+$/.test(raw)) return [{ id: raw, title: 'Support', created: 0 }];
+  try { return JSON.parse(raw); } catch (e) { return []; }
+}
+function saveList(env, uid, list) {
+  return list.length ? env.TICKETS.put('u:' + uid, JSON.stringify(list)) : env.TICKETS.delete('u:' + uid);
+}
+
+/* 'open' | 'closed' | null (thread gone) */
+async function ticketStatus(env, id) {
+  const t = await discord(env, 'GET', `/channels/${id}`);
+  if (t.status === 404) return null;
+  if (!t.ok) throw new Error('discord');
+  const thread = await t.json();
+  return thread.thread_metadata && thread.thread_metadata.archived ? 'closed' : 'open';
+}
+
+async function ticketSummary(env, t) {
+  const status = await ticketStatus(env, t.id);
+  if (!status) return null;
+  const s = { id: t.id, title: t.title, status, created: t.created, updated: t.created, preview: '', lastStaffId: null };
+  if (status === 'closed') { s.preview = CLOSED_PREVIEW; }
+  const m = await discord(env, 'GET', `/channels/${t.id}/messages?limit=20`);
+  if (m.ok) {
+    const botId = await botUserId(env);
+    const msgs = (await m.json()).map(x => mapMessage(x, botId)).filter(Boolean); // newest first
+    if (msgs.length) {
+      s.updated = msgs[0].ts;
+      if (status === 'open') s.preview = (msgs[0].author === 'me' ? 'You: ' : '') + msgs[0].text;
+      const staff = msgs.find(x => x.author === 'staff');
+      s.lastStaffId = staff ? staff.id : null;
+    }
+  }
+  return s;
+}
 
 /* The bot posts visitor messages as plain text and its own notices as embeds. */
 function mapMessage(x, botId) {

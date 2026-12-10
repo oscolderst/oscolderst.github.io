@@ -1,16 +1,17 @@
 /* Support chat in the bottom-right corner.
- * Visitors log in with Discord; each person gets a private ticket thread in our Discord
- * server and staff reply from Discord. The site has no server, so a small Cloudflare
- * Worker (API below) checks the Discord login and relays messages to/from the thread.
- * Until CONFIG is filled in, the widget stays hidden (add ?chatdemo=1 to preview it). */
+ * Visitors log in with Discord and open tickets; each ticket is a private thread in our
+ * Discord server and staff reply from Discord. The site has no server, so a small Cloudflare
+ * Worker (support-worker/worker.js) checks the login and relays messages.
+ * Until CONFIG is filled in, the widget stays hidden (add ?chatdemo=list to preview it). */
 (function(){
   var CONFIG = {
-    DISCORD_CLIENT_ID: '1580551964385607793',          // Discord application Client ID
-    API: 'https://oscolderst-support.oscolderst.workers.dev',                        // Cloudflare Worker URL, e.g. https://support.example.workers.dev
+    DISCORD_CLIENT_ID: '1580551964385607793',
+    API: 'https://oscolderst-support.oscolderst.workers.dev',
     REDIRECT_URI: 'https://oscolderst.com/'
   };
-  var STORE = 'oscolderst_support';
-  var POLL_OPEN = 5000, POLL_CLOSED = 45000;
+  var STORE = 'oscolderst_support', SEEN = 'oscolderst_support_seen';
+  var POLL_TICKET = 5000, POLL_LIST = 10000, POLL_CLOSED = 60000;
+  var TOPICS = ['Bonus code', 'Shop / points', 'Bonus Hunt', 'Something else'];
 
   var demo = /[?&]chatdemo=/.test(location.search);
   if(!demo && (!CONFIG.DISCORD_CLIENT_ID || !CONFIG.API)) return;
@@ -32,6 +33,9 @@
     chat:'<svg class="sc-ic-chat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/><path d="M8.5 11h.01M12 11h.01M15.5 11h.01"/></svg>',
     close:'<svg class="sc-ic-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
     x:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    back:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>',
+    trash:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>',
+    plus:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
     send:'<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z"/></svg>',
     discord:'<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.3 4.4A19.8 19.8 0 0 0 15.4 3l-.6 1.3a18.3 18.3 0 0 0-5.5 0L8.6 3a19.7 19.7 0 0 0-4.9 1.4C.6 9 -.3 13.6.2 18.1a19.9 19.9 0 0 0 6 3l1.3-2a12.9 12.9 0 0 1-2-1l.5-.4a14.2 14.2 0 0 0 12.1 0l.5.4c-.6.4-1.3.7-2 1l1.3 2a19.8 19.8 0 0 0 6-3c.5-5.2-.9-9.8-3.6-13.7zM8.3 15.4c-1.2 0-2.2-1.1-2.2-2.4s1-2.4 2.2-2.4 2.2 1.1 2.2 2.4-1 2.4-2.2 2.4zm7.4 0c-1.2 0-2.2-1.1-2.2-2.4s1-2.4 2.2-2.4 2.2 1.1 2.2 2.4-1 2.4-2.2 2.4z"/></svg>'
   };
@@ -69,56 +73,72 @@
     if(auth && auth.session) headers.Authorization = 'Bearer ' + auth.session;
     return fetch(CONFIG.API + path, {method:method, headers:headers, body:body ? JSON.stringify(body) : undefined})
       .then(function(r){
-        if(r.status === 401){ ls(STORE, null); render(); throw new Error('auth'); }
-        if(!r.ok) throw new Error('http ' + r.status);
-        return r.json();
+        if(r.status === 401 && path !== '/session'){ ls(STORE, null); view = 'list'; render(); throw new Error('auth'); }
+        return r.json().catch(function(){ return {}; }).then(function(d){
+          if(!r.ok){ var e = new Error(d.error || ('http ' + r.status)); e.code = d.error; throw e; }
+          return d;
+        });
       });
   }
 
   /* ---------- demo backend (preview only, nothing leaves the browser) ---------- */
   if(demo){
     var mode = (location.search.match(/chatdemo=([a-z]+)/) || [])[1];
-    var demoMsgs = [];
-    if(mode === 'chat'){
-      var t = Date.now() - 6*60000;
-      demoMsgs = [
-        {id:'1', author:'me', text:'Hi! I used the PUBS code but the free spins didn\'t show up.', ts:t},
-        {id:'2', author:'staff', name:'oscolderst', text:'Hey! Free spins are credited after the first deposit is confirmed. Can you tell me how long ago you deposited?', ts:t+2*60000},
-        {id:'3', author:'me', text:'About 20 minutes ago', ts:t+3*60000},
-        {id:'4', author:'staff', name:'oscolderst', text:'Thanks! Sometimes it takes up to 1 hour. If they\'re still missing after that, contact PUBS live support and mention the code — they can add them manually.', ts:t+5*60000}
-      ];
-    }
+    var now = Date.now(), D = 864e5, nid = 1000;
+    var demoTickets = mode === 'empty' || mode === 'out' ? [] : [
+      {id:'t1', title:'Bonus code', status:'open', created:now - 40*60000, msgs:[
+        {id:'1', author:'me', text:'Hi! I used the PUBS code but the free spins didn\'t show up.', ts:now - 40*60000},
+        {id:'2', author:'staff', name:'oscolderst', text:'Hey! Free spins are credited after the first deposit is confirmed. How long ago did you deposit?', ts:now - 30*60000}]},
+      {id:'t2', title:'Shop / points', status:'closed', created:now - 13*D, msgs:[
+        {id:'3', author:'me', text:'My points are not showing in the Shop.', ts:now - 13*D},
+        {id:'4', author:'staff', name:'oscolderst', text:'Fixed, try again now!', ts:now - 13*D + 3600000}]},
+      {id:'t3', title:'Bonus Hunt', status:'closed', created:now - 17*D, msgs:[
+        {id:'5', author:'me', text:'When is the next bonus hunt?', ts:now - 17*D},
+        {id:'6', author:'staff', name:'oscolderst', text:'Friday at 21:00!', ts:now - 17*D + 7200000}]}
+    ];
+    var summary = function(t){
+      var last = t.msgs[t.msgs.length - 1], staff = t.msgs.filter(function(m){ return m.author === 'staff'; }).pop();
+      return {id:t.id, title:t.title, status:t.status, created:t.created, updated:last.ts, lastStaffId:staff ? staff.id : null,
+        preview:t.status === 'closed' ? 'This ticket has been resolved and closed.' : (last.author === 'me' ? 'You: ' : '') + last.text};
+    };
+    var find = function(id){ return demoTickets.filter(function(t){ return t.id === id; })[0]; };
     ls(STORE, mode === 'out' ? null : {session:'demo', user:{name:'player123', avatar:'/assets/img/favicon-64.png'}});
+    if(mode !== 'out') ls(SEEN, {t2:'4', t3:'6'});
     api = function(method, path, body){
-      return new Promise(function(res){
+      return new Promise(function(res, rej){
         setTimeout(function(){
-          if(path === '/messages' && method === 'GET') return res({status:'open', messages:demoMsgs.slice()});
-          if(path === '/messages' && method === 'POST'){
-            var m = {id:String(Date.now()), author:'me', text:body.text, ts:Date.now()};
-            demoMsgs.push(m);
-            setTimeout(function(){ demoMsgs.push({id:String(Date.now()+1), author:'staff', name:'oscolderst', text:'Thanks for your message! (demo reply) A team member will answer here soon.', ts:Date.now()}); }, 2500);
-            return res({message:m});
+          var parts = path.split('/').filter(Boolean);
+          if(path === '/tickets' && method === 'GET') return res({tickets:demoTickets.map(summary).sort(function(a, b){ return (a.status === b.status ? 0 : a.status === 'open' ? -1 : 1) || b.updated - a.updated; })});
+          if(path === '/tickets' && method === 'POST'){
+            var t = {id:'t' + (nid++), title:body.topic, status:'open', created:Date.now(), msgs:[{id:String(nid++), author:'me', text:body.text, ts:Date.now()}]};
+            demoTickets.unshift(t);
+            setTimeout(function(){ t.msgs.push({id:String(nid++), author:'staff', name:'oscolderst', text:'Thanks! (demo reply) A team member will answer here soon.', ts:Date.now()}); }, 2500);
+            return res({ticket:summary(t)});
           }
-          res({});
-        }, 250);
+          var t2 = find(parts[1]);
+          if(!t2) return rej(new Error('not_found'));
+          if(method === 'GET') return res({ticket:{id:t2.id, title:t2.title, status:t2.status, created:t2.created}, messages:t2.msgs.slice()});
+          if(method === 'POST'){ var m = {id:String(nid++), author:'me', text:body.text, ts:Date.now()}; t2.msgs.push(m); return res({message:m}); }
+          if(method === 'DELETE'){ demoTickets.splice(demoTickets.indexOf(t2), 1); return res({ok:true}); }
+        }, 200);
       });
     };
-    startLogin = function(){ ls(STORE, {session:'demo', user:{name:'player123', avatar:'/assets/img/favicon-64.png'}}); render(); };
+    startLogin = function(){ ls(STORE, {session:'demo', user:{name:'player123', avatar:'/assets/img/favicon-64.png'}}); render(); schedule(0); };
   }
 
-  /* ---------- UI ---------- */
+  /* ---------- UI shell ---------- */
   var root = document.createElement('div');
   root.className = 'sc-root';
   root.innerHTML =
-    '<div class="sc-panel" id="sc-panel" role="dialog" aria-label="Support chat" hidden>' +
+    '<div class="sc-panel" id="sc-panel" role="dialog" aria-label="Support" hidden>' +
       '<div class="sc-head">' +
         '<div class="sc-head-logo"><img src="/assets/img/favicon-64.png" alt=""></div>' +
         '<div class="sc-head-txt"><p class="sc-title">Support</p><p class="sc-sub">We usually reply within a few hours</p></div>' +
-        '<button class="sc-icon-btn sc-x" type="button" aria-label="Close chat">' + I.x + '</button>' +
+        '<button class="sc-icon-btn sc-x" type="button" aria-label="Close">' + I.x + '</button>' +
       '</div>' +
       '<div class="sc-content"></div>' +
     '</div>' +
-    '<button class="sc-launcher" type="button" aria-controls="sc-panel" aria-expanded="false" aria-label="Open support chat">' +
+    '<button class="sc-launcher" type="button" aria-controls="sc-panel" aria-expanded="false" aria-label="Open support">' +
       I.chat + I.close + '<span class="sc-dot" hidden></span>' +
     '</button>';
   document.body.appendChild(root);
@@ -127,7 +147,12 @@
   var content = root.querySelector('.sc-content');
   var launcher = root.querySelector('.sc-launcher');
   var dot = root.querySelector('.sc-dot');
-  var messages = [], ticketStatus = 'none', pollTimer = null, sending = false;
+
+  var view = 'list';            // 'list' | 'new' | 'ticket'
+  var tickets = null;           // list from the API (null = not loaded yet)
+  var current = null;           // {id, title, status}
+  var messages = [];
+  var pollTimer = null, sending = false, newTopic = null;
 
   function isOpen(){ return !panel.hidden; }
   function setOpen(open){
@@ -135,8 +160,8 @@
     root.classList.toggle('sc-open', open);
     document.documentElement.classList.toggle('sc-lock', open && window.innerWidth <= 560);
     launcher.setAttribute('aria-expanded', String(open));
-    launcher.setAttribute('aria-label', open ? 'Close support chat' : 'Open support chat');
-    if(open){ render(); markSeen(); var ta = content.querySelector('textarea'); if(ta && window.innerWidth > 560) ta.focus(); }
+    launcher.setAttribute('aria-label', open ? 'Close support' : 'Open support');
+    if(open) render();
     schedule(0);
   }
   launcher.addEventListener('click', function(){ setOpen(!isOpen()); });
@@ -144,108 +169,202 @@
   document.addEventListener('keydown', function(e){ if(e.key === 'Escape' && isOpen()) setOpen(false); });
 
   function el(tag, cls, text){ var n = document.createElement(tag); if(cls) n.className = cls; if(text != null) n.textContent = text; return n; }
-  function time(ts){ var d = new Date(ts); return d.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}); }
+  function btn(cls, html, label){ var b = el('button', cls); b.type = 'button'; b.innerHTML = html; if(label) b.setAttribute('aria-label', label); return b; }
+  function time(ts){ return new Date(ts).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}); }
+  function ago(ts){
+    var s = (Date.now() - ts) / 1000;
+    if(s < 60) return 'now';
+    if(s < 3600) return Math.floor(s / 60) + 'm';
+    if(s < 86400) return Math.floor(s / 3600) + 'h';
+    return Math.floor(s / 86400) + 'd';
+  }
+  function seenMap(){ var m = ls(SEEN); return m && typeof m === 'object' ? m : {}; }
+  function isUnread(t){ return t.lastStaffId && seenMap()[t.id] !== t.lastStaffId; }
+  function markSeen(id, staffId){ if(!staffId) return; var m = seenMap(); m[id] = staffId; ls(SEEN, m); }
+  function lastStaffId(){ for(var i = messages.length - 1; i >= 0; i--) if(messages[i].author === 'staff') return messages[i].id; return null; }
+  function updateDot(){
+    var n = (tickets || []).filter(function(t){ return isUnread(t) && !(isOpen() && view === 'ticket' && current && current.id === t.id); }).length;
+    dot.textContent = n > 9 ? '9+' : String(n);
+    dot.hidden = !n;
+  }
 
+  /* ---------- views ---------- */
   function render(){
     var auth = ls(STORE);
     content.innerHTML = '';
-    content.style.cssText = 'display:flex;flex-direction:column;flex:1;min-height:0;';
-    if(!auth){ renderLogin(); return; }
+    if(!auth){ renderLogin(); updateDot(); return; }
+    if(view === 'new') renderNew();
+    else if(view === 'ticket' && current) renderTicket();
+    else { view = 'list'; renderList(); }
+    updateDot();
+  }
 
+  function userStrip(){
+    var auth = ls(STORE);
     var u = el('div', 'sc-user');
     var av = document.createElement('img'); av.alt = ''; av.src = auth.user.avatar || '/assets/img/favicon-64.png';
     u.appendChild(av);
     var who = el('span'); who.appendChild(document.createTextNode('Logged in as ')); who.appendChild(el('b', null, auth.user.name)); u.appendChild(who);
     var out = el('button', 'sc-logout', 'Log out'); out.type = 'button';
-    out.addEventListener('click', function(){ ls(STORE, null); messages = []; render(); });
+    out.addEventListener('click', function(){ ls(STORE, null); tickets = null; current = null; view = 'list'; render(); });
     u.appendChild(out);
-    content.appendChild(u);
+    return u;
+  }
 
-    var body = el('div', 'sc-body');
-    content.appendChild(body);
-    renderMessages(body);
-
-    var err = el('div', 'sc-err'); err.hidden = true; content.appendChild(err);
-    var form = el('form', 'sc-compose');
-    form.innerHTML = '<textarea rows="1" maxlength="1500" placeholder="Write a message…" aria-label="Message"></textarea>' +
-      '<button class="sc-send" type="submit" aria-label="Send" disabled>' + I.send + '</button>';
-    var ta = form.querySelector('textarea'), btn = form.querySelector('.sc-send');
-    ta.addEventListener('input', function(){
-      btn.disabled = !ta.value.trim();
-      ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 120) + 'px';
-    });
-    ta.addEventListener('keydown', function(e){ if(e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); form.requestSubmit(); } });
-    form.addEventListener('submit', function(e){
-      e.preventDefault();
-      var text = ta.value.trim();
-      if(!text || sending) return;
-      sending = true; btn.disabled = true; err.hidden = true;
-      var tmp = {id:'tmp' + Date.now(), author:'me', text:text, ts:Date.now(), pending:true};
-      messages.push(tmp); renderMessages(body);
-      ta.value = ''; ta.style.height = '';
-      api('POST', '/messages', {text:text}).then(function(r){
-        var i = messages.indexOf(tmp); if(i > -1) messages[i] = r.message;
-        ticketStatus = 'open'; renderMessages(body); schedule(1500);
-      }).catch(function(){
-        messages.splice(messages.indexOf(tmp), 1); renderMessages(body);
-        ta.value = text; btn.disabled = false;
-        err.textContent = 'Message not sent. Please try again.'; err.hidden = false;
-      }).then(function(){ sending = false; });
-    });
-    content.appendChild(form);
+  function bar(title, status){
+    var b = el('div', 'sc-bar');
+    var back = btn('sc-icon-btn sc-back', I.back, 'Back to tickets');
+    back.addEventListener('click', function(){ view = 'list'; current = null; messages = []; render(); schedule(0); });
+    b.appendChild(back);
+    b.appendChild(el('span', 'sc-bar-title', title));
+    if(status) b.appendChild(el('span', 'sc-pill sc-pill--' + status, status === 'open' ? 'Open' : 'Closed'));
+    return b;
   }
 
   function renderLogin(){
     var body = el('div', 'sc-body');
     var w = el('div', 'sc-welcome');
     w.innerHTML =
-      '<div class="sc-hello"><h3>Need help? 👋</h3><p>Questions about a bonus code, the Shop, points or a Bonus Hunt? Send us a message and the team replies right here.</p></div>' +
+      '<div class="sc-hello"><h3>Need help? 👋</h3><p>Questions about a bonus code, the Shop, points or a Bonus Hunt? Open a ticket and the team replies right here.</p></div>' +
       '<ol class="sc-steps">' +
         '<li><span>1</span>Log in with your Discord account</li>' +
-        '<li><span>2</span>Tell us what you need — your chat is private</li>' +
-        '<li><span>3</span>Come back anytime, your conversation is saved</li>' +
+        '<li><span>2</span>Open a ticket — only you and the team can see it</li>' +
+        '<li><span>3</span>Come back anytime, your tickets are saved</li>' +
       '</ol>';
-    var b = el('button', 'sc-discord'); b.type = 'button';
-    b.innerHTML = I.discord + '<span>Log in with Discord</span>';
+    var b = btn('sc-discord', I.discord + '<span>Log in with Discord</span>');
     b.addEventListener('click', startLogin);
     w.appendChild(b);
     var note = el('p', 'sc-note');
     note.innerHTML = 'We only see your Discord username and avatar. <a href="/privacy/">Privacy</a>';
     w.appendChild(note);
-    if(ss('sc_loginerr')){ ss('sc_loginerr', null); var e = el('p', 'sc-note', 'Login failed, please try again.'); e.style.color = '#ff8a8a'; w.insertBefore(e, b); }
+    if(ss('sc_loginerr')){ ss('sc_loginerr', null); var e = el('p', 'sc-note sc-note--err', 'Login failed, please try again.'); w.insertBefore(e, b); }
     body.appendChild(w);
     content.appendChild(body);
   }
 
-  var TOPICS = ['Bonus code', 'Shop / points', 'Bonus Hunt', 'Something else'];
-  function renderMessages(body){
-    var atBottom = body.scrollHeight - body.scrollTop - body.clientHeight < 60;
+  function renderList(){
+    content.appendChild(userStrip());
+    var body = el('div', 'sc-body sc-body--list');
+    content.appendChild(body);
+    fillList(body);
+    var foot = el('div', 'sc-foot');
+    var open = btn('sc-open-btn', I.plus + '<span>Open ticket</span>');
+    open.addEventListener('click', function(){ view = 'new'; newTopic = null; render(); });
+    foot.appendChild(open);
+    content.appendChild(foot);
+  }
+
+  function fillList(body){
     body.innerHTML = '';
-    if(!messages.length){
+    if(tickets === null){ body.appendChild(el('div', 'sc-loading', 'Loading your tickets…')); return; }
+    if(!tickets.length){
       var e = el('div', 'sc-empty');
-      e.innerHTML = '<h3>How can we help?</h3>Pick a topic or just type your question below.';
-      var chips = el('div', 'sc-chips');
-      TOPICS.forEach(function(t){
-        var c = el('button', 'sc-chip', t); c.type = 'button';
-        c.addEventListener('click', function(){
-          var ta = content.querySelector('textarea');
-          ta.value = t + ': '; ta.dispatchEvent(new Event('input')); ta.focus();
-        });
-        chips.appendChild(c);
-      });
-      e.appendChild(chips);
-      var tip = el('div', 'sc-tip', 'Deposit, withdrawal or casino account problems? Those are handled by each casino’s own live support — we can’t access casino accounts.');
-      e.appendChild(tip);
+      e.innerHTML = '<div class="sc-empty-ic">' + I.chat.replace('sc-ic-chat', '') + '</div><h3>No tickets yet</h3>Open a ticket and the team will reply here. You can follow all your tickets in this window.';
       body.appendChild(e);
+      body.appendChild(casinoTip());
       return;
     }
+    var list = el('div', 'sc-tickets');
+    tickets.forEach(function(t){
+      var row = el('div', 'sc-ticket' + (t.status === 'closed' ? ' is-closed' : '') + (isUnread(t) ? ' is-unread' : ''));
+      var main = el('button', 'sc-ticket-main'); main.type = 'button';
+      var top = el('span', 'sc-ticket-top');
+      top.appendChild(el('span', 'sc-pill sc-pill--' + t.status, t.status === 'open' ? 'Open' : 'Closed'));
+      top.appendChild(el('span', 'sc-ticket-title', t.title));
+      top.appendChild(el('span', 'sc-ticket-ago', ago(t.updated || t.created)));
+      main.appendChild(top);
+      main.appendChild(el('span', 'sc-ticket-prev', t.preview || ''));
+      main.addEventListener('click', function(){ openTicket(t); });
+      row.appendChild(main);
+      if(t.status === 'closed'){
+        var del = btn('sc-trash', I.trash, 'Remove ticket ' + t.title);
+        del.addEventListener('click', function(){
+          if(!row.classList.contains('is-confirm')){ row.classList.add('is-confirm'); del.setAttribute('aria-label', 'Click again to remove'); setTimeout(function(){ row.classList.remove('is-confirm'); }, 3000); return; }
+          row.style.opacity = '.4';
+          api('DELETE', '/tickets/' + t.id).then(function(){
+            tickets = tickets.filter(function(x){ return x.id !== t.id; }); fillList(body);
+          }).catch(function(){ row.style.opacity = ''; });
+        });
+        row.appendChild(del);
+      }
+      list.appendChild(row);
+    });
+    body.appendChild(list);
+  }
+
+  function casinoTip(){
+    return el('div', 'sc-tip', 'Deposit, withdrawal or casino account problems? Those are handled by each casino’s own live support — we can’t access casino accounts.');
+  }
+
+  function renderNew(){
+    content.appendChild(bar('New ticket'));
+    var body = el('div', 'sc-body');
+    var f = el('form', 'sc-new');
+    f.appendChild(el('p', 'sc-label', 'What is it about?'));
+    var chips = el('div', 'sc-chips sc-chips--left');
+    TOPICS.forEach(function(t){
+      var c = el('button', 'sc-chip' + (newTopic === t ? ' is-on' : ''), t); c.type = 'button';
+      c.setAttribute('aria-pressed', String(newTopic === t));
+      c.addEventListener('click', function(){
+        newTopic = t;
+        chips.querySelectorAll('.sc-chip').forEach(function(x){ x.classList.toggle('is-on', x === c); x.setAttribute('aria-pressed', String(x === c)); });
+        check();
+      });
+      chips.appendChild(c);
+    });
+    f.appendChild(chips);
+    f.appendChild(el('p', 'sc-label', 'Your message'));
+    var ta = el('textarea', 'sc-textarea'); ta.rows = 5; ta.maxLength = 1500; ta.placeholder = 'Tell us what happened…';
+    f.appendChild(ta);
+    var err = el('p', 'sc-err'); err.hidden = true; f.appendChild(err);
+    var submit = el('button', 'sc-open-btn', 'Send ticket'); submit.type = 'submit'; submit.disabled = true;
+    f.appendChild(submit);
+    f.appendChild(casinoTip());
+    function check(){ submit.disabled = !newTopic || !ta.value.trim() || sending; }
+    ta.addEventListener('input', check);
+    f.addEventListener('submit', function(e){
+      e.preventDefault();
+      if(submit.disabled) return;
+      sending = true; check(); err.hidden = true; submit.textContent = 'Sending…';
+      api('POST', '/tickets', {topic:newTopic, text:ta.value.trim()}).then(function(r){
+        sending = false;
+        tickets = [r.ticket].concat(tickets || []);
+        openTicket(r.ticket);
+      }).catch(function(x){
+        sending = false; submit.textContent = 'Send ticket'; check();
+        err.textContent = x.code === 'too_many_open' ? 'You already have 3 open tickets. Please wait for the team to reply to those first.' : 'Ticket not sent. Please try again.';
+        err.hidden = false;
+      });
+    });
+    body.appendChild(f);
+    content.appendChild(body);
+  }
+
+  function openTicket(t){
+    current = {id:t.id, title:t.title, status:t.status};
+    messages = [];
+    view = 'ticket';
+    render();
+    loadTicket(true);
+  }
+
+  function renderTicket(){
+    content.appendChild(bar(current.title, current.status));
+    var body = el('div', 'sc-body');
+    content.appendChild(body);
+    fillMessages(body);
+    if(current.status === 'open') content.appendChild(composer(body));
+  }
+
+  function fillMessages(body){
+    var atBottom = body.scrollHeight - body.scrollTop - body.clientHeight < 60;
+    body.innerHTML = '';
+    if(!messages.length){ body.appendChild(el('div', 'sc-loading', 'Loading…')); return; }
     var list = el('div', 'sc-msgs');
     list.appendChild(el('div', 'sc-day', new Date(messages[0].ts).toLocaleDateString([], {day:'numeric', month:'short'})));
     messages.forEach(function(m){
       var row = el('div', 'sc-msg sc-msg--' + (m.author === 'me' ? 'me' : 'staff') + (m.pending ? ' sc-msg--pending' : ''));
-      if(m.author !== 'me'){
-        var a = document.createElement('img'); a.alt = ''; a.src = m.avatar || '/assets/img/favicon-64.png'; row.appendChild(a);
-      }
+      if(m.author !== 'me'){ var a = document.createElement('img'); a.alt = ''; a.src = m.avatar || '/assets/img/favicon-64.png'; row.appendChild(a); }
       var bub = el('div', 'sc-bubble');
       if(m.author !== 'me') bub.appendChild(el('span', 'sc-name', m.name || 'Support'));
       bub.appendChild(document.createTextNode(m.text));
@@ -253,49 +372,101 @@
       row.appendChild(bub);
       list.appendChild(row);
     });
-    if(ticketStatus === 'closed'){
-      list.appendChild(el('div', 'sc-sys', 'This ticket was closed. Send a new message if you need anything else.'));
+    if(current.status === 'closed'){
+      var c = el('div', 'sc-closed');
+      c.appendChild(el('span', 'sc-pill sc-pill--closed', 'Closed'));
+      c.appendChild(el('p', null, 'This ticket has been resolved and closed.'));
+      var again = btn('sc-link-btn', 'Need more help? Open a new ticket');
+      again.addEventListener('click', function(){ view = 'new'; newTopic = current.title !== 'Support' ? current.title : null; current = null; render(); });
+      c.appendChild(again);
+      list.appendChild(c);
     }
     body.appendChild(list);
-    if(atBottom || messages[messages.length - 1].author === 'me') body.scrollTop = body.scrollHeight;
+    if(atBottom || messages[messages.length - 1].author === 'me' || current.status === 'closed') body.scrollTop = body.scrollHeight;
   }
 
-  /* ---------- polling + unread badge ---------- */
-  function lastStaffId(){
-    for(var i = messages.length - 1; i >= 0; i--) if(messages[i].author !== 'me') return messages[i].id;
-    return null;
+  function composer(body){
+    var wrap = el('div', 'sc-compose-wrap');
+    var err = el('div', 'sc-err'); err.hidden = true; wrap.appendChild(err);
+    var form = el('form', 'sc-compose');
+    form.innerHTML = '<textarea rows="1" maxlength="1500" placeholder="Write a message…" aria-label="Message"></textarea>' +
+      '<button class="sc-send" type="submit" aria-label="Send" disabled>' + I.send + '</button>';
+    var ta = form.querySelector('textarea'), b = form.querySelector('.sc-send');
+    ta.addEventListener('input', function(){
+      b.disabled = !ta.value.trim();
+      ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 120) + 'px';
+    });
+    ta.addEventListener('keydown', function(e){ if(e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); form.requestSubmit(); } });
+    form.addEventListener('submit', function(e){
+      e.preventDefault();
+      var text = ta.value.trim();
+      if(!text || sending) return;
+      sending = true; b.disabled = true; err.hidden = true;
+      var tmp = {id:'tmp' + Date.now(), author:'me', text:text, ts:Date.now(), pending:true};
+      var id = current.id;
+      messages.push(tmp); fillMessages(body);
+      ta.value = ''; ta.style.height = '';
+      api('POST', '/tickets/' + id + '/messages', {text:text}).then(function(r){
+        var i = messages.indexOf(tmp); if(i > -1) messages[i] = r.message;
+        if(current && current.id === id) fillMessages(body);
+        schedule(1500);
+      }).catch(function(x){
+        var i = messages.indexOf(tmp); if(i > -1) messages.splice(i, 1);
+        if(current && current.id === id){
+          if(x.code === 'closed'){ loadTicket(true); return; }
+          fillMessages(body); ta.value = text; b.disabled = false;
+          err.textContent = 'Message not sent. Please try again.'; err.hidden = false;
+        }
+      }).then(function(){ sending = false; });
+    });
+    wrap.appendChild(form);
+    return wrap;
   }
-  function markSeen(){ var id = lastStaffId(); if(id) ls(STORE + '_seen', id); dot.hidden = true; }
-  function updateDot(){
-    if(isOpen()){ markSeen(); return; }
-    var id = lastStaffId(), seen = ls(STORE + '_seen');
-    if(!id || id === seen){ dot.hidden = true; return; }
-    var n = 0;
-    for(var i = messages.length - 1; i >= 0 && messages[i].id !== seen; i--) if(messages[i].author !== 'me') n++;
-    dot.textContent = n > 9 ? '9+' : String(n || 1); dot.hidden = false;
+
+  /* ---------- data ---------- */
+  function loadList(){
+    return api('GET', '/tickets').then(function(r){
+      tickets = r.tickets || [];
+      if(isOpen() && view === 'list'){ var body = content.querySelector('.sc-body--list'); if(body) fillList(body); }
+      updateDot();
+    });
+  }
+  function loadTicket(force){
+    if(!current) return Promise.resolve();
+    var id = current.id;
+    return api('GET', '/tickets/' + id).then(function(r){
+      if(!current || current.id !== id || sending) return;
+      var fresh = r.messages || [];
+      var changed = force || r.ticket.status !== current.status || JSON.stringify(fresh) !== JSON.stringify(messages);
+      var statusChanged = r.ticket.status !== current.status;
+      current.status = r.ticket.status; messages = fresh;
+      markSeen(id, lastStaffId());
+      (tickets || []).forEach(function(t){ if(t.id === id){ t.status = current.status; t.lastStaffId = lastStaffId(); } });
+      if(changed && isOpen() && view === 'ticket'){
+        if(statusChanged || force) render();
+        else { var body = content.querySelector('.sc-body'); if(body) fillMessages(body); }
+      }
+      updateDot();
+    }).catch(function(x){
+      if(x.code === 'not_found' && current && current.id === id){ view = 'list'; current = null; render(); }
+    });
   }
 
   function poll(){
     if(!ls(STORE) || document.hidden){ schedule(); return; }
-    api('GET', '/messages').then(function(r){
-      var changed = JSON.stringify(r.messages) !== JSON.stringify(messages.filter(function(m){ return !m.pending; })) || r.status !== ticketStatus;
-      if(changed && !sending){
-        messages = r.messages || []; ticketStatus = r.status || 'none';
-        var body = content.querySelector('.sc-body');
-        if(isOpen() && body && content.querySelector('.sc-compose')) renderMessages(body);
-      }
-      updateDot();
-    }).catch(function(){}).then(function(){ schedule(); });
+    var job = isOpen() && view === 'ticket' ? loadTicket() : (isOpen() && view === 'new' ? Promise.resolve() : loadList());
+    job.catch(function(){}).then(function(){ schedule(); });
   }
   function schedule(delay){
     clearTimeout(pollTimer);
-    pollTimer = setTimeout(poll, delay != null ? delay : (isOpen() ? POLL_OPEN : POLL_CLOSED));
+    var d = delay != null ? delay : !isOpen() ? POLL_CLOSED : view === 'ticket' ? POLL_TICKET : POLL_LIST;
+    pollTimer = setTimeout(poll, d);
   }
   document.addEventListener('visibilitychange', function(){ if(!document.hidden) schedule(0); });
 
   handleCallback().then(function(){
     render();
-    if(ss('sc_autoopen') || /chatdemo=(out|in|chat)/.test(location.search) && /chatopen/.test(location.search)){ ss('sc_autoopen', null); setOpen(true); }
+    if(ss('sc_autoopen') || /chatopen/.test(location.search)){ ss('sc_autoopen', null); setOpen(true); }
     else schedule(0);
   });
 })();
