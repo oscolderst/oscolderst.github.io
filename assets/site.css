@@ -450,3 +450,13 @@
   }
   .points-logout:hover{color:var(--text);border-color:rgba(255,255,255,.3);}
   .twitch-login:focus-visible,.points-logout:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+
+  /* Page titles are kept for screen readers and search engines, but not shown. */
+  .sr-only{position:absolute !important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;}
+  /* Without the visible headers, every page starts with the same small gap under the top bar. */
+  main > section:first-child,
+  main > .sr-only:first-child + section{padding-top:32px;}
+  @media (max-width:560px){
+    main > section:first-child,
+    main > .sr-only:first-child + section{padding-top:20px;}
+  }
