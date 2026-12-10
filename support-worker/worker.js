@@ -22,6 +22,8 @@ const MAX_OPEN = 3;       // open tickets per visitor
 const MAX_LISTED = 15;    // tickets shown in the list
 const TOPICS = ['Bonus code', 'Shop / points', 'Bonus Hunt', 'Something else'];
 const CLOSED_PREVIEW = 'This ticket has been resolved and closed.';
+const MAX_FILE = 8 * 1024 * 1024; // Discord's upload limit for bots is 10 MB
+const IMAGE_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' };
 
 export default {
   async fetch(req, env) {
@@ -76,7 +78,8 @@ export default {
 
       /* ---- open a new ticket ---- */
       if (parts.length === 1 && req.method === 'POST') {
-        const body = await req.json().catch(() => ({}));
+        const body = await readBody(req);
+        if (body.error) return json({ error: body.error }, 400);
         const text = cleanText(body.text);
         if (!text) return json({ error: 'bad_request' }, 400);
         const title = TOPICS.includes(body.topic) ? body.topic : 'Support';
@@ -98,10 +101,10 @@ export default {
           `🎫 New **${title}** ticket from **${user.name}** (@${user.username}, id ${user.id}) via oscolderst.com.\n` +
           `Reply here and your messages appear in their chat. Start a message with \`//\` for an internal note. ` +
           `When it's solved, close the thread (thread menu → Close Thread).`, true));
-        const p = await discord(env, 'POST', `/channels/${thread.id}/messages`, { content: text, allowed_mentions: { parse: [] } });
+        const p = await postMessage(env, thread.id, text, body.file);
         if (!p.ok) return json({ error: 'discord' }, 502);
         const sent = await p.json();
-        return json({ ticket: { id: thread.id, title, status: 'open', created: Date.now(), updated: Date.parse(sent.timestamp), preview: text, lastStaffId: null } });
+        return json({ ticket: { id: thread.id, title, status: 'open', created: Date.now(), updated: Date.parse(sent.timestamp), preview: 'You: ' + text, lastStaffId: null } });
       }
 
       /* ---- one ticket ---- */
@@ -119,15 +122,16 @@ export default {
       }
 
       if (parts.length === 3 && parts[2] === 'messages' && req.method === 'POST') {
-        const body = await req.json().catch(() => ({}));
+        const body = await readBody(req);
+        if (body.error) return json({ error: body.error }, 400);
         const text = cleanText(body.text);
-        if (!text) return json({ error: 'bad_request' }, 400);
+        if (!text && !body.file) return json({ error: 'bad_request' }, 400);
         const status = await ticketStatus(env, ticket.id);
         if (status !== 'open') return json({ error: 'closed' }, 409);
-        const p = await discord(env, 'POST', `/channels/${ticket.id}/messages`, { content: text, allowed_mentions: { parse: [] } });
+        const p = await postMessage(env, ticket.id, text, body.file);
         if (!p.ok) return json({ error: 'discord' }, 502);
         const sent = await p.json();
-        return json({ message: { id: sent.id, author: 'me', text, ts: Date.parse(sent.timestamp) } });
+        return json({ message: mapMessage(sent, sent.author.id) });
       }
 
       /* ---- remove a closed ticket from the visitor's list (the Discord thread stays) ---- */
@@ -148,6 +152,46 @@ export default {
 function cleanText(t) {
   t = typeof t === 'string' ? t.trim() : '';
   return t && t.length <= MAX_LEN ? t : '';
+}
+
+/* JSON body, or multipart form with text / topic / file (one image). */
+async function readBody(req) {
+  const type = req.headers.get('Content-Type') || '';
+  if (!type.includes('multipart/form-data')) return req.json().catch(() => ({}));
+  const form = await req.formData().catch(() => null);
+  if (!form) return { error: 'bad_request' };
+  const out = { text: form.get('text') || '', topic: form.get('topic') || '' };
+  const file = form.get('file');
+  if (file && typeof file === 'object' && file.size) {
+    if (!IMAGE_TYPES[file.type]) return { error: 'bad_file_type' };
+    if (file.size > MAX_FILE) return { error: 'file_too_big' };
+    out.file = file;
+  }
+  return out;
+}
+
+/* Post a visitor message (with an optional image) into a ticket thread. */
+function postMessage(env, threadId, text, file) {
+  const payload = { content: text || '', allowed_mentions: { parse: [] } };
+  if (!file) return discord(env, 'POST', `/channels/${threadId}/messages`, payload);
+  const name = 'screenshot-' + Date.now() + '.' + IMAGE_TYPES[file.type];
+  payload.attachments = [{ id: 0, filename: name }];
+  const form = new FormData();
+  form.append('payload_json', JSON.stringify(payload));
+  form.append('files[0]', file, name);
+  return fetch(API + `/channels/${threadId}/messages`, {
+    method: 'POST',
+    headers: { Authorization: 'Bot ' + env.DISCORD_BOT_TOKEN },
+    body: form
+  });
+}
+
+function mapFiles(x) {
+  return (x.attachments || []).map(a => ({
+    url: a.url,
+    name: a.filename,
+    image: /^image\//.test(a.content_type || '') || /\.(png|jpe?g|gif|webp)$/i.test(a.filename || '')
+  }));
 }
 
 /* KV holds u:<discord id> → JSON list of {id, title, created}. (Older single-thread values are a plain id.) */
@@ -181,7 +225,7 @@ async function ticketSummary(env, t) {
     const msgs = (await m.json()).map(x => mapMessage(x, botId)).filter(Boolean); // newest first
     if (msgs.length) {
       s.updated = msgs[0].ts;
-      if (status === 'open') s.preview = (msgs[0].author === 'me' ? 'You: ' : '') + msgs[0].text;
+      if (status === 'open') s.preview = (msgs[0].author === 'me' ? 'You: ' : '') + (msgs[0].text || '📎 Image');
       const staff = msgs.find(x => x.author === 'staff');
       s.lastStaffId = staff ? staff.id : null;
     }
@@ -192,16 +236,15 @@ async function ticketSummary(env, t) {
 /* The bot posts visitor messages as plain text and its own notices as embeds. */
 function mapMessage(x, botId) {
   if (x.type !== 0 && x.type !== 19) return null;
+  const files = mapFiles(x);
   if (x.author.id === botId) {
     if (x.embeds && x.embeds.length) return null;
-    return { id: x.id, author: 'me', text: x.content, ts: Date.parse(x.timestamp) };
+    return { id: x.id, author: 'me', text: x.content, files, ts: Date.parse(x.timestamp) };
   }
   if (x.author.bot) return null;
-  const files = (x.attachments || []).map(a => a.url);
-  const text = [x.content, ...files].filter(Boolean).join('\n');
-  if (!text || x.content.startsWith('//')) return null;
+  if ((!x.content && !files.length) || x.content.startsWith('//')) return null;
   return {
-    id: x.id, author: 'staff', text, ts: Date.parse(x.timestamp),
+    id: x.id, author: 'staff', text: x.content, files, ts: Date.parse(x.timestamp),
     name: x.author.global_name || x.author.username,
     avatar: x.author.avatar ? `https://cdn.discordapp.com/avatars/${x.author.id}/${x.author.avatar}.png?size=64` : null
   };

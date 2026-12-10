@@ -36,6 +36,7 @@
     back:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>',
     trash:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>',
     plus:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+    clip:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9"/></svg>',
     send:'<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z"/></svg>',
     discord:'<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.3 4.4A19.8 19.8 0 0 0 15.4 3l-.6 1.3a18.3 18.3 0 0 0-5.5 0L8.6 3a19.7 19.7 0 0 0-4.9 1.4C.6 9 -.3 13.6.2 18.1a19.9 19.9 0 0 0 6 3l1.3-2a12.9 12.9 0 0 1-2-1l.5-.4a14.2 14.2 0 0 0 12.1 0l.5.4c-.6.4-1.3.7-2 1l1.3 2a19.8 19.8 0 0 0 6-3c.5-5.2-.9-9.8-3.6-13.7zM8.3 15.4c-1.2 0-2.2-1.1-2.2-2.4s1-2.4 2.2-2.4 2.2 1.1 2.2 2.4-1 2.4-2.2 2.4zm7.4 0c-1.2 0-2.2-1.1-2.2-2.4s1-2.4 2.2-2.4 2.2 1.1 2.2 2.4-1 2.4-2.2 2.4z"/></svg>'
   };
@@ -69,9 +70,10 @@
 
   function api(method, path, body){
     var auth = ls(STORE);
-    var headers = {'Content-Type':'application/json'};
+    var isForm = typeof FormData !== 'undefined' && body instanceof FormData;
+    var headers = isForm ? {} : {'Content-Type':'application/json'};
     if(auth && auth.session) headers.Authorization = 'Bearer ' + auth.session;
-    return fetch(CONFIG.API + path, {method:method, headers:headers, body:body ? JSON.stringify(body) : undefined})
+    return fetch(CONFIG.API + path, {method:method, headers:headers, body:body ? (isForm ? body : JSON.stringify(body)) : undefined})
       .then(function(r){
         if(r.status === 401 && path !== '/session'){ ls(STORE, null); view = 'list'; render(); throw new Error('auth'); }
         return r.json().catch(function(){ return {}; }).then(function(d){
@@ -99,18 +101,22 @@
     var summary = function(t){
       var last = t.msgs[t.msgs.length - 1], staff = t.msgs.filter(function(m){ return m.author === 'staff'; }).pop();
       return {id:t.id, title:t.title, status:t.status, created:t.created, updated:last.ts, lastStaffId:staff ? staff.id : null,
-        preview:t.status === 'closed' ? 'This ticket has been resolved and closed.' : (last.author === 'me' ? 'You: ' : '') + last.text};
+        preview:t.status === 'closed' ? 'This ticket has been resolved and closed.' : (last.author === 'me' ? 'You: ' : '') + (last.text || '\ud83d\udcce Image')};
     };
     var find = function(id){ return demoTickets.filter(function(t){ return t.id === id; })[0]; };
     ls(STORE, mode === 'out' ? null : {session:'demo', user:{name:'player123', avatar:'/assets/img/favicon-64.png'}});
     if(mode !== 'out') ls(SEEN, {t2:'4', t3:'6'});
     api = function(method, path, body){
+      if(typeof FormData !== 'undefined' && body instanceof FormData){
+        var f = body.get('file');
+        body = {text:body.get('text') || '', topic:body.get('topic'), files:f && f.size ? [{url:URL.createObjectURL(f), name:f.name, image:true}] : []};
+      }
       return new Promise(function(res, rej){
         setTimeout(function(){
           var parts = path.split('/').filter(Boolean);
           if(path === '/tickets' && method === 'GET') return res({tickets:demoTickets.map(summary).sort(function(a, b){ return (a.status === b.status ? 0 : a.status === 'open' ? -1 : 1) || b.updated - a.updated; })});
           if(path === '/tickets' && method === 'POST'){
-            var t = {id:'t' + (nid++), title:body.topic, status:'open', created:Date.now(), msgs:[{id:String(nid++), author:'me', text:body.text, ts:Date.now()}]};
+            var t = {id:'t' + (nid++), title:body.topic, status:'open', created:Date.now(), msgs:[{id:String(nid++), author:'me', text:body.text, files:body.files, ts:Date.now()}]};
             demoTickets.unshift(t);
             setTimeout(function(){ t.msgs.push({id:String(nid++), author:'staff', name:'oscolderst', text:'Thanks! (demo reply) A team member will answer here soon.', ts:Date.now()}); }, 2500);
             return res({ticket:summary(t)});
@@ -118,7 +124,7 @@
           var t2 = find(parts[1]);
           if(!t2) return rej(new Error('not_found'));
           if(method === 'GET') return res({ticket:{id:t2.id, title:t2.title, status:t2.status, created:t2.created}, messages:t2.msgs.slice()});
-          if(method === 'POST'){ var m = {id:String(nid++), author:'me', text:body.text, ts:Date.now()}; t2.msgs.push(m); return res({message:m}); }
+          if(method === 'POST'){ var m = {id:String(nid++), author:'me', text:body.text, files:body.files, ts:Date.now()}; t2.msgs.push(m); return res({message:m}); }
           if(method === 'DELETE'){ demoTickets.splice(demoTickets.indexOf(t2), 1); return res({ok:true}); }
         }, 200);
       });
@@ -186,6 +192,68 @@
     var n = (tickets || []).filter(function(t){ return isUnread(t) && !(isOpen() && view === 'ticket' && current && current.id === t.id); }).length;
     dot.textContent = n > 9 ? '9+' : String(n);
     dot.hidden = !n;
+  }
+
+  /* ---------- image attachments ---------- */
+  var IMG_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'], MAX_FILE = 8 * 1024 * 1024;
+  // Big photos/screenshots are scaled down to keep uploads small (GIFs are sent as they are).
+  function prepareImage(file){
+    return new Promise(function(res, rej){
+      if(IMG_TYPES.indexOf(file.type) === -1) return rej(new Error('type'));
+      if(file.type === 'image/gif' || file.size <= 2.5 * 1024 * 1024) return file.size <= MAX_FILE ? res(file) : rej(new Error('size'));
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function(){
+        var k = Math.min(1, 2400 / Math.max(img.naturalWidth, img.naturalHeight));
+        var c = document.createElement('canvas');
+        c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+        var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        c.toBlob(function(b){
+          if(!b || b.size > MAX_FILE) return rej(new Error('size'));
+          res(new File([b], (file.name || 'screenshot').replace(/\.[a-z0-9]+$/i, '') + '.jpg', {type:'image/jpeg'}));
+        }, 'image/jpeg', 0.85);
+      };
+      img.onerror = function(){ URL.revokeObjectURL(url); rej(new Error('type')); };
+      img.src = url;
+    });
+  }
+
+  function attachPicker(onChange, onError){
+    var file = null, url = null;
+    var input = el('input'); input.type = 'file'; input.accept = IMG_TYPES.join(','); input.hidden = true;
+    var prev = el('div', 'sc-attach-prev'); prev.hidden = true;
+    function set(f){
+      file = f; url = f ? URL.createObjectURL(f) : null;
+      prev.innerHTML = ''; prev.hidden = !f;
+      if(f){
+        var im = document.createElement('img'); im.src = url; im.alt = '';
+        prev.appendChild(im);
+        prev.appendChild(el('span', 'sc-attach-name', f.name || 'Screenshot'));
+        prev.appendChild(el('span', 'sc-attach-size', Math.max(1, Math.round(f.size / 1024)) + ' KB'));
+        var rm = btn('sc-attach-rm', I.x, 'Remove attachment');
+        rm.addEventListener('click', function(){ if(url) URL.revokeObjectURL(url); set(null); });
+        prev.appendChild(rm);
+      }
+      onChange();
+    }
+    function take(f){ onError(''); prepareImage(f).then(set).catch(function(e){ onError(e.message === 'size' ? 'That image is too big (max 8 MB).' : 'Only PNG, JPG, WEBP or GIF images can be attached.'); }); }
+    input.addEventListener('change', function(){ if(input.files && input.files[0]) take(input.files[0]); input.value = ''; });
+    return {
+      input:input, prev:prev, take:take,
+      open:function(){ input.click(); },
+      file:function(){ return file; },
+      url:function(){ return url; },
+      clear:function(){ file = null; url = null; prev.innerHTML = ''; prev.hidden = true; onChange(); } // url kept alive for the pending bubble
+    };
+  }
+  // Paste a screenshot straight into a text box (Ctrl+V / Cmd+V).
+  function onPasteImage(ta, picker){
+    ta.addEventListener('paste', function(e){
+      var items = (e.clipboardData && e.clipboardData.items) || [];
+      for(var i = 0; i < items.length; i++){
+        if(items[i].kind === 'file' && /^image\//.test(items[i].type)){ var f = items[i].getAsFile(); if(f){ e.preventDefault(); picker.take(f); return; } }
+      }
+    });
   }
 
   /* ---------- views ---------- */
@@ -316,23 +384,33 @@
     f.appendChild(el('p', 'sc-label', 'Your message'));
     var ta = el('textarea', 'sc-textarea'); ta.rows = 5; ta.maxLength = 1500; ta.placeholder = 'Tell us what happened…';
     f.appendChild(ta);
-    var err = el('p', 'sc-err'); err.hidden = true; f.appendChild(err);
+    var err = el('p', 'sc-err'); err.hidden = true;
+    var pick = attachPicker(function(){ check(); }, function(msg){ err.textContent = msg; err.hidden = !msg; });
+    var add = btn('sc-attach-add', I.clip + '<span>Add an attachment</span><small>PNG, JPG or GIF · max 8 MB</small>');
+    add.addEventListener('click', pick.open);
+    onPasteImage(ta, pick);
+    f.appendChild(pick.input); f.appendChild(pick.prev); f.appendChild(add);
+    f.appendChild(err);
     var submit = el('button', 'sc-open-btn', 'Send ticket'); submit.type = 'submit'; submit.disabled = true;
     f.appendChild(submit);
     f.appendChild(casinoTip());
-    function check(){ submit.disabled = !newTopic || !ta.value.trim() || sending; }
+    function check(){ submit.disabled = !newTopic || !ta.value.trim() || sending; add.hidden = !!pick.file(); }
     ta.addEventListener('input', check);
     f.addEventListener('submit', function(e){
       e.preventDefault();
       if(submit.disabled) return;
       sending = true; check(); err.hidden = true; submit.textContent = 'Sending…';
-      api('POST', '/tickets', {topic:newTopic, text:ta.value.trim()}).then(function(r){
+      var fd = new FormData();
+      fd.append('topic', newTopic); fd.append('text', ta.value.trim());
+      if(pick.file()) fd.append('file', pick.file());
+      api('POST', '/tickets', fd).then(function(r){
         sending = false;
         tickets = [r.ticket].concat(tickets || []);
         openTicket(r.ticket);
       }).catch(function(x){
         sending = false; submit.textContent = 'Send ticket'; check();
-        err.textContent = x.code === 'too_many_open' ? 'You already have 3 open tickets. Please wait for the team to reply to those first.' : 'Ticket not sent. Please try again.';
+        err.textContent = x.code === 'too_many_open' ? 'You already have 3 open tickets. Please wait for the team to reply to those first.' :
+          x.code === 'file_too_big' ? 'That image is too big (max 8 MB).' : x.code === 'bad_file_type' ? 'Only PNG, JPG, WEBP or GIF images can be attached.' : 'Ticket not sent. Please try again.';
         err.hidden = false;
       });
     });
@@ -360,6 +438,7 @@
     var atBottom = body.scrollHeight - body.scrollTop - body.clientHeight < 60;
     body.innerHTML = '';
     if(!messages.length){ body.appendChild(el('div', 'sc-loading', 'Loading…')); return; }
+    var stick = atBottom || messages[messages.length - 1].author === 'me' || current.status === 'closed';
     var list = el('div', 'sc-msgs');
     list.appendChild(el('div', 'sc-day', new Date(messages[0].ts).toLocaleDateString([], {day:'numeric', month:'short'})));
     messages.forEach(function(m){
@@ -367,7 +446,16 @@
       if(m.author !== 'me'){ var a = document.createElement('img'); a.alt = ''; a.src = m.avatar || '/assets/img/favicon-64.png'; row.appendChild(a); }
       var bub = el('div', 'sc-bubble');
       if(m.author !== 'me') bub.appendChild(el('span', 'sc-name', m.name || 'Support'));
-      bub.appendChild(document.createTextNode(m.text));
+      (m.files || []).forEach(function(f){
+        var a = el('a', f.image ? 'sc-img' : 'sc-file'); a.href = f.url; a.target = '_blank'; a.rel = 'noopener';
+        if(f.image){
+          var im = document.createElement('img'); im.src = f.url; im.alt = f.name || 'Image';
+          im.addEventListener('load', function(){ if(stick) body.scrollTop = body.scrollHeight; });
+          a.appendChild(im);
+        } else a.textContent = '\ud83d\udcce ' + (f.name || 'File');
+        bub.appendChild(a);
+      });
+      if(m.text) bub.appendChild(document.createTextNode(m.text));
       bub.appendChild(el('span', 'sc-meta', m.pending ? 'Sending…' : time(m.ts)));
       row.appendChild(bub);
       list.appendChild(row);
@@ -382,31 +470,37 @@
       list.appendChild(c);
     }
     body.appendChild(list);
-    if(atBottom || messages[messages.length - 1].author === 'me' || current.status === 'closed') body.scrollTop = body.scrollHeight;
+    if(stick) body.scrollTop = body.scrollHeight;
   }
 
   function composer(body){
     var wrap = el('div', 'sc-compose-wrap');
     var err = el('div', 'sc-err'); err.hidden = true; wrap.appendChild(err);
     var form = el('form', 'sc-compose');
-    form.innerHTML = '<textarea rows="1" maxlength="1500" placeholder="Write a message…" aria-label="Message"></textarea>' +
+    form.innerHTML = '<button class="sc-clip" type="button" aria-label="Add an attachment" title="Add an attachment">' + I.clip + '</button>' +
+      '<textarea rows="1" maxlength="1500" placeholder="Write a message…" aria-label="Message"></textarea>' +
       '<button class="sc-send" type="submit" aria-label="Send" disabled>' + I.send + '</button>';
     var ta = form.querySelector('textarea'), b = form.querySelector('.sc-send');
+    var pick = attachPicker(function(){ b.disabled = (!ta.value.trim() && !pick.file()) || sending; }, function(msg){ err.textContent = msg; err.hidden = !msg; });
+    form.querySelector('.sc-clip').addEventListener('click', pick.open);
+    onPasteImage(ta, pick);
+    wrap.appendChild(pick.prev); wrap.appendChild(pick.input);
     ta.addEventListener('input', function(){
-      b.disabled = !ta.value.trim();
+      b.disabled = !ta.value.trim() && !pick.file();
       ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 120) + 'px';
     });
     ta.addEventListener('keydown', function(e){ if(e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); form.requestSubmit(); } });
     form.addEventListener('submit', function(e){
       e.preventDefault();
-      var text = ta.value.trim();
-      if(!text || sending) return;
+      var text = ta.value.trim(), file = pick.file();
+      if((!text && !file) || sending) return;
       sending = true; b.disabled = true; err.hidden = true;
-      var tmp = {id:'tmp' + Date.now(), author:'me', text:text, ts:Date.now(), pending:true};
+      var tmp = {id:'tmp' + Date.now(), author:'me', text:text, ts:Date.now(), pending:true, files:file ? [{url:pick.url(), name:file.name, image:true}] : []};
       var id = current.id;
       messages.push(tmp); fillMessages(body);
-      ta.value = ''; ta.style.height = '';
-      api('POST', '/tickets/' + id + '/messages', {text:text}).then(function(r){
+      ta.value = ''; ta.style.height = ''; pick.clear();
+      var fd = new FormData(); fd.append('text', text); if(file) fd.append('file', file);
+      api('POST', '/tickets/' + id + '/messages', fd).then(function(r){
         var i = messages.indexOf(tmp); if(i > -1) messages[i] = r.message;
         if(current && current.id === id) fillMessages(body);
         schedule(1500);
@@ -415,7 +509,9 @@
         if(current && current.id === id){
           if(x.code === 'closed'){ loadTicket(true); return; }
           fillMessages(body); ta.value = text; b.disabled = false;
-          err.textContent = 'Message not sent. Please try again.'; err.hidden = false;
+          if(file) pick.take(file);
+          err.textContent = x.code === 'file_too_big' ? 'That image is too big (max 8 MB).' : x.code === 'bad_file_type' ? 'Only PNG, JPG, WEBP or GIF images can be attached.' : 'Message not sent. Please try again.';
+          err.hidden = false;
         }
       }).then(function(){ sending = false; });
     });
