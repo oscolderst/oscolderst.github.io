@@ -109,18 +109,28 @@ export default {
         const params = game.check(body);
         if (!params) return json({ error: 'bad_params' }, 400);
 
+        // Plinko can drop several balls at once: the bet is per ball, all balls are settled together.
+        const count = params.balls || 1, stake = bet * count;
         if (!(await lock(env, user.login))) return json({ error: 'busy' }, 429);
         try {
           const wagered = await wageredToday(env, user.login);
-          if (limits.daily && wagered + bet > limits.daily) return json({ error: 'daily_limit', limits: { ...limits, wageredToday: wagered } }, 403);
+          if (limits.daily && wagered + stake > limits.daily) return json({ error: 'daily_limit', limits: { ...limits, wageredToday: wagered } }, 403);
           const balance = await getPoints(env, user.login);
-          if (balance < bet) return json({ error: 'not_enough_points', balance }, 403);
+          if (balance < stake) return json({ error: 'not_enough_points', balance }, 403);
 
-          const debit = await addPoints(env, user.login, -bet);
+          const debit = await addPoints(env, user.login, -stake);
           if (!debit.ok) return json({ error: 'points_error' }, 502);
 
-          const result = game.play(params);
-          const payout = result.win ? Math.min(Math.floor(bet * result.mult), limits.maxWin) : 0;
+          let result, payout;
+          if (count > 1) {
+            const drops = Array.from({ length: count }, () => game.play(params));
+            payout = drops.reduce((sum, d) => sum + (d.win ? Math.min(Math.floor(bet * d.mult), limits.maxWin) : 0), 0);
+            result = { win: payout > 0, mult: round4(payout / stake),
+              detail: { rows: params.rows, risk: params.risk, balls: count, drops: drops.map(d => ({ path: d.detail.path, slot: d.detail.slot, mult: d.mult })) } };
+          } else {
+            result = game.play(params);
+            payout = result.win ? Math.min(Math.floor(bet * result.mult), limits.maxWin) : 0;
+          }
           let status = 'ok', newBalance = debit.balance;
           if (payout > 0) {
             let credit = await addPoints(env, user.login, payout);
@@ -128,9 +138,9 @@ export default {
             if (credit.ok) newBalance = credit.balance; else status = 'payout_failed';
           }
           await env.DB.prepare('INSERT INTO bets (user, name, game, bet, payout, mult, detail, status, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-            .bind(user.login, user.name, body.game, bet, payout, result.win ? result.mult : 0, JSON.stringify(result.detail), status, Date.now()).run();
+            .bind(user.login, user.name, body.game, stake, payout, result.win ? result.mult : 0, JSON.stringify(result.detail), status, Date.now()).run();
           if (status !== 'ok') return json({ error: 'payout_failed', result: result.detail, payout }, 502);
-          return json({ win: result.win, mult: result.mult, payout, profit: payout - bet, result: result.detail, balance: newBalance, wageredToday: wagered + bet });
+          return json({ win: result.win, mult: result.mult, payout, profit: payout - stake, stake, result: result.detail, balance: newBalance, wageredToday: wagered + stake });
         } finally {
           await unlock(env, user.login);
         }
@@ -285,8 +295,13 @@ const GAMES = {
 /* Plinko: the ball goes left or right at every row; the slot it lands in sets the multiplier.
    Tables give a 97.4–98% return (about 2% house edge). */
 const PLINKO = {"8":{"low":[2.94,2.06,1.39,0.88,0.5,0.88,1.39,2.06,2.94],"medium":[4.29,2.55,1.47,0.81,0.4,0.81,1.47,2.55,4.29],"high":[7.55,3.56,1.61,0.66,0.2,0.66,1.61,3.56,7.55]},"12":{"low":[4.39,3.23,2.35,1.68,1.17,0.79,0.5,0.79,1.17,1.68,2.35,3.23,4.39],"medium":[8.39,5.15,3.15,1.92,1.16,0.69,0.4,0.69,1.16,1.92,3.15,5.15,8.39],"high":[20.7,10.0,4.87,2.33,1.09,0.49,0.2,0.49,1.09,2.33,4.87,10.0,20.7]},"16":{"low":[6.56,4.91,3.66,2.72,2.0,1.46,1.04,0.73,0.5,0.73,1.04,1.46,2.0,2.72,3.66,4.91,6.56],"medium":[16.9,10.4,6.49,4.02,2.5,1.56,0.97,0.62,0.4,0.62,0.97,1.56,2.5,4.02,6.49,10.4,16.9],"high":[60.1,29.3,14.3,6.99,3.41,1.66,0.81,0.4,0.2,0.4,0.81,1.66,3.41,6.99,14.3,29.3,60.1]}};
+const PLINKO_BALLS = [1, 5, 10, 25];
 GAMES.plinko = {
-  check: b => PLINKO[String(b.rows)] && PLINKO[String(b.rows)][b.risk] ? { rows: Number(b.rows), risk: b.risk } : null,
+  check: b => {
+    const balls = b.balls == null ? 1 : Number(b.balls);
+    if (!PLINKO[String(b.rows)] || !PLINKO[String(b.rows)][b.risk] || !PLINKO_BALLS.includes(balls)) return null;
+    return { rows: Number(b.rows), risk: b.risk, balls };
+  },
   play: p => {
     const path = Array.from({ length: p.rows }, () => randInt(2));
     const slot = path.reduce((a, b) => a + b, 0);

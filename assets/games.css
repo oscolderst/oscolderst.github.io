@@ -210,3 +210,4 @@
 .gm-err-detail{color:#ff8a8a !important;overflow-wrap:anywhere;}
 .gm-retry{background:var(--accent);color:#1a1206;box-shadow:none;}
 .gm-retry:hover{background:var(--accent-2);}
+.gm-seg--4{grid-template-columns:repeat(4,1fr);}
