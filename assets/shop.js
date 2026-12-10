@@ -191,7 +191,7 @@
     panel.appendChild(text);
     var out = el('button', 'points-logout', 'Log out');
     out.type = 'button';
-    out.addEventListener('click', function(){ store(false, USER_KEY, null); renderLoggedOut(); });
+    out.addEventListener('click', function(){ store(false, USER_KEY, null); renderLoggedOut(); try{ window.dispatchEvent(new CustomEvent('oscolderst:auth', {detail:{loggedIn:false}})); }catch(e){} });
     panel.appendChild(out);
   }
 
@@ -262,6 +262,7 @@
       .then(function(login){
         revoke(back.token);
         store(false, USER_KEY, login);
+        try{ window.dispatchEvent(new CustomEvent('oscolderst:auth', {detail:{loggedIn:true}})); }catch(e){}
         showPoints(login);
       })
       .catch(function(){ revoke(back.token); renderLoggedOut('Login failed. Please try again.'); });
@@ -270,4 +271,7 @@
     if(saved && /^[a-z0-9_]{1,25}$/i.test(saved)) showPoints(saved);
     else renderLoggedOut();
   }
+
+  // Logged out from the top bar: show the login button again.
+  window.addEventListener('oscolderst:auth', function(e){ if(e.detail && !e.detail.loggedIn && !store(true, USER_KEY)) renderLoggedOut(); });
 })();

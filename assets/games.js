@@ -193,9 +193,18 @@
     if(!p.get('access_token')){ state.notice = 'Twitch login was cancelled.'; return Promise.resolve(); }
     return api('POST', '/session', {access_token:p.get('access_token')}).then(function(r){
       ls(STORE, {session:r.session, user:r.user});
+      notifyAuth(true);
+      // logged in from the top bar on another page: go back there
+      var back = ss('gm_return'); ss('gm_return', null);
+      if(back && back !== location.pathname + location.search){ location.replace(back); return new Promise(function(){}); }
     }).catch(function(){ state.notice = 'Twitch login failed, please try again.'; });
   }
-  function logout(){ ls(STORE, null); state.me = null; state.meError = ''; state.minesGame = null; state.bjGame = null; render(); }
+  function logout(){ ls(STORE, null); clearUser(); notifyAuth(false); }
+  function clearUser(){ state.me = null; state.meError = ''; state.minesGame = null; state.bjGame = null; render(); }
+  function notifyAuth(on){ try{ window.dispatchEvent(new CustomEvent('oscolderst:auth', {detail:{loggedIn:on}})); }catch(e){} }
+  function notifyPoints(v){ try{ window.dispatchEvent(new CustomEvent('oscolderst:points', {detail:{balance:v}})); }catch(e){} }
+  // logged out from the top bar
+  window.addEventListener('oscolderst:auth', function(e){ if(e.detail && !e.detail.loggedIn && state.me && !ls(STORE)) clearUser(); });
 
   /* ---------- state ---------- */
   var state = {
@@ -255,7 +264,6 @@
     root.appendChild(renderAccount());
     root.appendChild(renderTabs());
     root.appendChild(renderBoard());
-    root.appendChild(renderRules());
     root.appendChild(renderLists());
   }
 
@@ -304,6 +312,7 @@
     return bar;
   }
   function setBalance(v, up){
+    notifyPoints(v);
     if(!state.me) return;
     state.me.balance = v;
     var b = root.querySelector('.gm-balance-val');
@@ -936,6 +945,7 @@
     render();
     return api('GET', '/me').then(function(r){
       state.me = r; state.meError = '';
+      notifyPoints(r.balance);
       state.minesGame = r.mines || null;
       state.bjGame = r.blackjack || null;
       render();

@@ -86,6 +86,37 @@ body.has-sidebar footer{margin-left:var(--side-w);}
 /* Use the full width beside the sidebar instead of a centred 1100px column. */
 body.has-sidebar main{max-width:none;padding:0 40px;}
 
+/* ---- user bar (Twitch name + points) ---- */
+.user-bar{
+  position:sticky;top:0;z-index:50;
+  display:flex;justify-content:flex-end;align-items:center;
+  margin-left:var(--side-w);padding:12px 40px;
+  background:rgba(11,11,13,.72);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  border-bottom:1px solid var(--border);
+}
+.ub-slot{display:flex;align-items:center;min-width:0;}
+.ub-login{display:inline-flex;align-items:center;gap:8px;padding:9px 15px;border-radius:12px;border:0;cursor:pointer;background:#9146ff;color:#fff;font:inherit;font-weight:800;font-size:13.5px;}
+.ub-login:hover{background:#7d32f0;}
+.ub-login svg{width:17px;height:17px;}
+.ub-wrap{position:relative;min-width:0;}
+.ub-pill{display:flex;align-items:center;gap:10px;max-width:100%;padding:5px 10px 5px 5px;border-radius:999px;border:1px solid var(--border);background:#161618;color:var(--text);font:inherit;cursor:pointer;}
+.ub-pill:hover{border-color:rgba(255,182,72,.4);}
+.ub-avatar{width:30px;height:30px;border-radius:50%;flex:none;overflow:hidden;display:grid;place-items:center;background:#2a2340;color:#cdbdff;font-weight:800;font-size:14px;}
+.ub-avatar img{width:100%;height:100%;object-fit:cover;}
+.ub-name{font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:160px;}
+.ub-points{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:rgba(255,182,72,.1);border:1px solid rgba(255,182,72,.25);white-space:nowrap;}
+.ub-points svg{width:16px;height:16px;flex:none;}
+.ub-points b{color:var(--accent);font-weight:900;font-size:14px;font-variant-numeric:tabular-nums;}
+.ub-points small{color:var(--muted);font-size:12px;}
+.ub-chev{display:grid;color:var(--muted);}
+.ub-chev svg{width:14px;height:14px;}
+.ub-menu{position:absolute;right:0;top:calc(100% + 8px);min-width:170px;padding:6px;border-radius:14px;background:#18181c;border:1px solid var(--border);box-shadow:0 18px 40px rgba(0,0,0,.5);display:flex;flex-direction:column;z-index:70;}
+.ub-menu[hidden]{display:none;}
+.ub-menu a,.ub-menu button{display:block;width:100%;text-align:left;padding:9px 12px;border-radius:9px;border:0;background:none;color:var(--text);font:inherit;font-size:14px;text-decoration:none;cursor:pointer;}
+.ub-menu a:hover,.ub-menu button:hover{background:rgba(255,255,255,.06);}
+.ub-menu button{color:#ff8a8a;}
+.mobile-bar .ub-slot{display:none;}
+
 /* ---- mobile ---- */
 .mobile-bar{display:none;}
 .side-backdrop{display:none;}
@@ -118,6 +149,14 @@ body.has-sidebar main{max-width:none;padding:0 40px;}
   }
   .side-toggle svg{width:19px;height:19px;}
   .mobile-brand{display:block;line-height:0;}
+  .user-bar{display:none;}
+  .mobile-bar .ub-slot{display:flex;margin-left:auto;}
+  .mobile-bar .ub-name{display:none;}
+  .mobile-bar .ub-pill{gap:7px;padding:3px 8px 3px 3px;}
+  .mobile-bar .ub-avatar{width:28px;height:28px;}
+  .mobile-bar .ub-points{padding:3px 8px;}
+  .mobile-bar .ub-points small{display:none;}
+  .mobile-bar .ub-login{padding:8px 12px;font-size:13px;}
   .mobile-brand img{display:block;height:24px;width:auto;}
 
   .side-backdrop{

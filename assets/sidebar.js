@@ -40,7 +40,9 @@
     '<div class="mobile-bar">' +
       '<button class="side-toggle" id="sideToggle" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="sidebar">' + ICON.menu + '</button>' +
       '<a class="mobile-brand" href="/" aria-label="oscolderst home"><img src="/assets/img/logo.webp" alt="oscolderst" width="640" height="141"></a>' +
+      '<div class="ub-slot"></div>' +
     '</div>' +
+    '<div class="user-bar" id="userBar"><div class="ub-slot"></div></div>' +
     '<div class="side-backdrop" id="sideBackdrop"></div>' +
     '<aside class="sidebar" id="sidebar">' +
       '<a class="side-brand" href="/" aria-label="oscolderst home">' +
@@ -84,4 +86,113 @@
     if(a.target === '_blank') return;
     if(normalise(a.pathname) === here) a.classList.add('is-active');
   });
+
+  /* ---------- user bar: Twitch name + channel points, on every page ----------
+     Uses the Games login (signed by our games Worker) or, failing that, the Shop login.
+     Points are read from the public StreamElements API. */
+  var UB = {
+    channel:'taydodrill',
+    clientId:'oibkvy081u7ca43quphnn7cina3l0b',
+    redirect:'https://oscolderst.com/games/',
+    api:'https://api.streamelements.com/kappa/v2'
+  };
+  var ubIcons = {
+    twitch:'<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4.3 3 3 6.4v13.3h4.6V22h2.6l2.4-2.3h3.7l5-4.9V3H4.3zm15.4 11-2.9 2.8h-4.6l-2.4 2.4v-2.4H6V4.8h13.7V14zM16.9 7.9v4.9h-1.7V7.9h1.7zm-4.6 0v4.9h-1.7V7.9h1.7z"/></svg>',
+    coin:'<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#ffb648"/><circle cx="12" cy="12" r="6.5" fill="none" stroke="#a8650f" stroke-width="2"/></svg>',
+    chev:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>'
+  };
+  function ubRead(k, json){ try{ var v = localStorage.getItem(k); return json ? JSON.parse(v || 'null') : v; }catch(e){ return null; } }
+  function ubUser(){
+    var g = ubRead('oscolderst_games', true);
+    if(g && g.user && g.user.login) return {login:g.user.login, name:g.user.name || g.user.login, avatar:g.user.avatar || ''};
+    var shop = ubRead('oscolderst_twitch_user');
+    if(shop) return {login:String(shop).toLowerCase(), name:String(shop), avatar:''};
+    return null;
+  }
+  var ubState = {points:null, label:'points'};
+  function ubFmt(n){ return Number(n || 0).toLocaleString('en-US'); }
+  function ubRender(){
+    var u = ubUser();
+    document.querySelectorAll('.ub-slot').forEach(function(slot){
+      slot.innerHTML = '';
+      if(!u){
+        var b = document.createElement('button');
+        b.type = 'button'; b.className = 'ub-login';
+        b.innerHTML = ubIcons.twitch + '<span>Log in</span>';
+        b.addEventListener('click', ubLogin);
+        slot.appendChild(b);
+        return;
+      }
+      var wrap = document.createElement('div'); wrap.className = 'ub-wrap';
+      var pill = document.createElement('button');
+      pill.type = 'button'; pill.className = 'ub-pill'; pill.setAttribute('aria-haspopup', 'true'); pill.setAttribute('aria-expanded', 'false');
+      var av = document.createElement('span'); av.className = 'ub-avatar';
+      if(u.avatar){ var img = document.createElement('img'); img.src = u.avatar; img.alt = ''; av.appendChild(img); } else av.textContent = u.name.charAt(0).toUpperCase();
+      var nm = document.createElement('span'); nm.className = 'ub-name'; nm.textContent = u.name;
+      var pts = document.createElement('span'); pts.className = 'ub-points';
+      pts.innerHTML = ubIcons.coin;
+      var val = document.createElement('b'); val.textContent = ubState.points == null ? '…' : ubFmt(ubState.points); pts.appendChild(val);
+      var lab = document.createElement('small'); lab.textContent = ubState.label; pts.appendChild(lab);
+      pill.appendChild(av); pill.appendChild(nm); pill.appendChild(pts);
+      pill.insertAdjacentHTML('beforeend', '<span class="ub-chev">' + ubIcons.chev + '</span>');
+      pill.title = u.name + ' — ' + (ubState.points == null ? '' : ubFmt(ubState.points) + ' ' + ubState.label);
+      var menu = document.createElement('div'); menu.className = 'ub-menu'; menu.hidden = true;
+      menu.innerHTML = '<a href="/games/">Games</a><a href="/shop/">Shop</a>';
+      var out = document.createElement('button'); out.type = 'button'; out.textContent = 'Log out';
+      out.addEventListener('click', ubLogout);
+      menu.appendChild(out);
+      pill.addEventListener('click', function(e){
+        e.stopPropagation();
+        var open = menu.hidden;
+        document.querySelectorAll('.ub-menu').forEach(function(m){ m.hidden = true; });
+        document.querySelectorAll('.ub-pill').forEach(function(p){ p.setAttribute('aria-expanded', 'false'); });
+        menu.hidden = !open; pill.setAttribute('aria-expanded', String(open));
+      });
+      wrap.appendChild(pill); wrap.appendChild(menu);
+      slot.appendChild(wrap);
+    });
+  }
+  document.addEventListener('click', function(){ document.querySelectorAll('.ub-menu').forEach(function(m){ m.hidden = true; }); });
+  document.addEventListener('keydown', function(e){ if(e.key === 'Escape') document.querySelectorAll('.ub-menu').forEach(function(m){ m.hidden = true; }); });
+
+  function ubJSON(url){ return fetch(url).then(function(r){ if(r.status === 404) return null; if(!r.ok) throw new Error('http'); return r.json(); }); }
+  var ubChannel = null;
+  function ubChannelId(){
+    if(ubChannel) return ubChannel;
+    var cached = null; try{ cached = sessionStorage.getItem('oscolderst_se_channel'); }catch(e){}
+    ubChannel = cached ? Promise.resolve(cached) : ubJSON(UB.api + '/channels/' + UB.channel).then(function(c){ try{ sessionStorage.setItem('oscolderst_se_channel', c._id); }catch(e){} return c._id; });
+    ubChannel.then(function(id){ return ubJSON(UB.api + '/loyalty/' + id); }).then(function(d){
+      var n = d && ((d.loyalty && d.loyalty.name) || d.name); if(n){ ubState.label = n; ubRender(); }
+    }).catch(function(){});
+    return ubChannel;
+  }
+  function ubLoadPoints(){
+    var u = ubUser();
+    if(!u){ ubState.points = null; ubRender(); return; }
+    ubChannelId().then(function(id){ return ubJSON(UB.api + '/points/' + id + '/' + encodeURIComponent(u.login)); })
+      .then(function(d){ ubState.points = d ? Number(d.points) || 0 : 0; ubRender(); })
+      .catch(function(){ ubRender(); });
+  }
+  // Same Twitch login as the Games page; after it, the Games page sends you back here.
+  function ubLogin(){
+    var st;
+    try{ var bytes = new Uint8Array(16); crypto.getRandomValues(bytes); st = Array.prototype.map.call(bytes, function(b){ return ('0' + b.toString(16)).slice(-2); }).join(''); }
+    catch(e){ st = String(Math.random()).slice(2) + Date.now(); }
+    try{ sessionStorage.setItem('gm_state', st); sessionStorage.setItem('gm_return', location.pathname + location.search); }catch(e){}
+    location.href = 'https://id.twitch.tv/oauth2/authorize?response_type=token&client_id=' + encodeURIComponent(UB.clientId) +
+      '&redirect_uri=' + encodeURIComponent(UB.redirect) + '&scope=&state=' + encodeURIComponent(st);
+  }
+  function ubLogout(){
+    try{ localStorage.removeItem('oscolderst_games'); localStorage.removeItem('oscolderst_twitch_user'); }catch(e){}
+    ubState.points = null;
+    ubRender();
+    window.dispatchEvent(new CustomEvent('oscolderst:auth', {detail:{loggedIn:false}}));
+  }
+  // Other scripts (Games) tell us about logins and new balances.
+  window.addEventListener('oscolderst:points', function(e){ if(e.detail && e.detail.balance != null){ ubState.points = e.detail.balance; ubRender(); } });
+  window.addEventListener('oscolderst:auth', function(e){ if(e.detail && e.detail.loggedIn) ubLoadPoints(); else { ubState.points = null; ubRender(); } });
+  window.addEventListener('storage', function(e){ if(e.key === 'oscolderst_games' || e.key === 'oscolderst_twitch_user') ubLoadPoints(); });
+  document.addEventListener('visibilitychange', function(){ if(!document.hidden) ubLoadPoints(); });
+  ubRender();
+  ubLoadPoints();
 })();
