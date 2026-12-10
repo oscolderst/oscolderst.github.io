@@ -43,11 +43,13 @@
     return Math.floor(s / 86400) + 'd';
   }
   function reduceMotion(){ return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches; }
-  var EDGE = 0.02;
+  var EDGE = 0;   // no house edge
   var GAME_NAMES = {coinflip:'Coinflip', dice:'Dice', plinko:'Plinko', mines:'Mines', blackjack:'Blackjack'};
 
   /* Same tables as the Worker (the Worker is the one that pays). */
-  var PLINKO = {"8":{"low":[2.94,2.06,1.39,0.88,0.5,0.88,1.39,2.06,2.94],"medium":[4.29,2.55,1.47,0.81,0.4,0.81,1.47,2.55,4.29],"high":[7.55,3.56,1.61,0.66,0.2,0.66,1.61,3.56,7.55]},"12":{"low":[4.39,3.23,2.35,1.68,1.17,0.79,0.5,0.79,1.17,1.68,2.35,3.23,4.39],"medium":[8.39,5.15,3.15,1.92,1.16,0.69,0.4,0.69,1.16,1.92,3.15,5.15,8.39],"high":[20.7,10.0,4.87,2.33,1.09,0.49,0.2,0.49,1.09,2.33,4.87,10.0,20.7]},"16":{"low":[6.56,4.91,3.66,2.72,2.0,1.46,1.04,0.73,0.5,0.73,1.04,1.46,2.0,2.72,3.66,4.91,6.56],"medium":[16.9,10.4,6.49,4.02,2.5,1.56,0.97,0.62,0.4,0.62,0.97,1.56,2.5,4.02,6.49,10.4,16.9],"high":[60.1,29.3,14.3,6.99,3.41,1.66,0.81,0.4,0.2,0.4,0.81,1.66,3.41,6.99,14.3,29.3,60.1]}};
+  var PLINKO = {"8":{"low":[3.05,2.12,1.43,0.9,0.5,0.9,1.43,2.12,3.05],"medium":[4.45,2.64,1.51,0.82,0.4,0.82,1.51,2.64,4.45],"high":[7.79,3.67,1.65,0.67,0.2,0.67,1.65,3.67,7.79]},"12":{"low":[4.6,3.37,2.44,1.74,1.2,0.8,0.5,0.8,1.2,1.74,2.44,3.37,4.6],"medium":[8.7,5.33,3.26,1.98,1.18,0.7,0.4,0.7,1.18,1.98,3.26,5.33,8.7],"high":[21.4,10.3,5.02,2.4,1.12,0.5,0.2,0.5,1.12,2.4,5.02,10.3,21.4]},"16":{"low":[6.89,5.15,3.83,2.83,2.08,1.51,1.07,0.74,0.5,0.74,1.07,1.51,2.08,2.83,3.83,5.15,6.89],"medium":[17.6,10.8,6.73,4.16,2.58,1.6,1.0,0.62,0.4,0.62,1.0,1.6,2.58,4.16,6.73,10.8,17.6],"high":[62.2,30.3,14.8,7.22,3.52,1.71,0.83,0.4,0.2,0.4,0.83,1.71,3.52,7.22,14.8,30.3,62.2]}};
+  // bet × multiplier in whole points, same rounding as the Worker
+  function payFor(bet, mult){ return Math.floor(bet * mult + 1e-7); }
   function minesMult(mines, k){
     var m = 1; for(var i = 0; i < k; i++) m *= (25 - i) / (25 - mines - i);
     return k ? Math.floor(m * (1 - EDGE) * 10000) / 10000 : 0;
@@ -77,7 +79,7 @@
     var rnd = function(n){ return Math.floor(Math.random() * n); };
     var err = function(code){ var e = new Error(code); e.code = code; e.data = {}; return e; };
     var record = function(game, bet, payout, mult, detail){ dm.history.unshift({game:game, bet:bet, payout:payout, mult:mult, detail:JSON.stringify(detail), ts:Date.now()}); };
-    var mview = function(g){ var k = g.revealed.length, m = minesMult(g.mines, k); return {bet:g.bet, mines:g.mines, revealed:g.revealed.slice(), mult:m, next:k < 25 - g.mines ? minesMult(g.mines, k + 1) : null, payoutNow:Math.floor(g.bet * m)}; };
+    var mview = function(g){ var k = g.revealed.length, m = minesMult(g.mines, k); return {bet:g.bet, mines:g.mines, revealed:g.revealed.slice(), mult:m, next:k < 25 - g.mines ? minesMult(g.mines, k + 1) : null, payoutNow:payFor(g.bet, m)}; };
     var bjPts = function(c){ var r = c % 13; return r === 0 ? 11 : r >= 9 ? 10 : r + 1; };
     var bjVal = function(cs){ var t = 0, a = 0; cs.forEach(function(c){ t += bjPts(c); if(c % 13 === 0) a++; }); while(t > 21 && a){ t -= 10; a--; } return {t:t, soft:a > 0}; };
     var bjNat = function(cs){ return cs.length === 2 && bjVal(cs).t === 21; };
@@ -87,7 +89,7 @@
       if(pB || dB) o = pB && dB ? 'push' : pB ? 'blackjack' : 'dealer_blackjack';
       else if(p > 21) o = 'bust';
       else { while(bjVal(G.dealer).t < 17) G.dealer.push(G.shoe.pop()); var d = bjVal(G.dealer).t; o = d > 21 ? 'dealer_bust' : p > d ? 'win' : p === d ? 'push' : 'lose'; }
-      var m = {blackjack:2.5, win:2, dealer_bust:2, push:1}[o] || 0, pay = Math.floor(stake * m);
+      var m = {blackjack:2.5, win:2, dealer_bust:2, push:1}[o] || 0, pay = payFor(stake, m);
       dm.balance += pay; dm.bj = null;
       record('blackjack', stake, pay, m, {player:G.player, dealer:G.dealer, pt:bjVal(G.player).t, dt:bjVal(G.dealer).t, outcome:o, doubled:G.doubled});
       return {done:true, outcome:o, payout:pay, profit:pay - stake, mult:m, blackjack:null, final:bjv(G, true), balance:dm.balance};
@@ -102,14 +104,14 @@
           if(path === '/play'){
             if(body.bet > dm.balance) return rej(err('not_enough_points'));
             var win, mult, detail;
-            if(body.game === 'coinflip'){ var side = rnd(2) ? 'tails' : 'heads'; win = side === body.side; mult = 1.96; detail = {side:side, pick:body.side}; }
-            else if(body.game === 'dice'){ var roll = rnd(10000) / 100; win = roll < body.target; mult = Math.floor(98 / body.target * 10000) / 10000; detail = {roll:roll, target:body.target}; }
+            if(body.game === 'coinflip'){ var side = rnd(2) ? 'tails' : 'heads'; win = side === body.side; mult = 2; detail = {side:side, pick:body.side}; }
+            else if(body.game === 'dice'){ var roll = rnd(10000) / 100; win = roll < body.target; mult = Math.floor(100 / body.target * 10000) / 10000; detail = {roll:roll, target:body.target}; }
             else {
               var drop = function(){ var p = []; for(var i = 0; i < body.rows; i++) p.push(rnd(2)); var sl = p.reduce(function(a, b){ return a + b; }, 0); return {path:p, slot:sl, mult:PLINKO[body.rows][body.risk][sl]}; };
               var nb = body.balls || 1;
               if(nb > 1){
                 var drops = []; for(var k = 0; k < nb; k++) drops.push(drop());
-                var pay = drops.reduce(function(a, d){ return a + Math.floor(body.bet * d.mult); }, 0), st = body.bet * nb;
+                var pay = drops.reduce(function(a, d){ return a + payFor(body.bet, d.mult); }, 0), st = body.bet * nb;
                 if(st > dm.balance + 0) return rej(err('not_enough_points'));
                 dm.balance += pay - st; dm.wagered += st;
                 var det = {rows:body.rows, risk:body.risk, balls:nb, drops:drops}, mm = Math.floor(pay / st * 10000) / 10000;
@@ -118,7 +120,7 @@
               }
               var one = drop(); mult = one.mult; win = true; detail = {rows:body.rows, risk:body.risk, path:one.path, slot:one.slot};
             }
-            var payout = win ? Math.floor(body.bet * mult) : 0;
+            var payout = win ? payFor(body.bet, mult) : 0;
             dm.balance += payout - body.bet; dm.wagered += body.bet;
             record(body.game, body.bet, payout, win ? mult : 0, detail);
             return res({win:win, mult:mult, payout:payout, profit:payout - body.bet, stake:body.bet, result:detail, balance:dm.balance, wageredToday:dm.wagered});
@@ -157,7 +159,7 @@
           var g = dm.mines;
           if(!g) return rej(err('no_game'));
           var cash = function(){
-            var m = minesMult(g.mines, g.revealed.length), pay = Math.floor(g.bet * m);
+            var m = minesMult(g.mines, g.revealed.length), pay = payFor(g.bet, m);
             dm.balance += pay; record('mines', g.bet, pay, m, {mines:g.mines, layout:g.layout, revealed:g.revealed}); dm.mines = null;
             return {cashout:true, payout:pay, mult:m, profit:pay - g.bet, layout:g.layout, revealed:g.revealed, balance:dm.balance, mines:null};
           };
@@ -433,13 +435,13 @@
       var m = g === 'coinflip' ? 2 * (1 - EDGE) : Math.floor(100 * (1 - EDGE) / state.target * 10000) / 10000;
       cell('a', 'Win chance', (g === 'coinflip' ? 50 : state.target) + '%');
       cell('b', 'Multiplier', m.toFixed(2) + '×');
-      cell('c', 'Win', fmt(Math.min(Math.floor(b * m), maxWin)));
+      cell('c', 'Win', fmt(Math.min(payFor(b, m), maxWin)));
     } else if(g === 'plinko'){
       var t = PLINKO[state.rows][state.risk], top = Math.max.apply(null, t);
       cell('a', 'Top', multText(top));
       if(state.balls > 1) cell('b', 'Total bet', fmt(b * state.balls));
       else cell('b', 'Lowest', multText(Math.min.apply(null, t)));
-      cell('c', 'Max win', fmt(Math.min(Math.floor(b * top), maxWin) * state.balls));
+      cell('c', 'Max win', fmt(Math.min(payFor(b, top), maxWin) * state.balls));
     } else if(g === 'blackjack'){
       var bj = state.bjGame;
       if(bj){
@@ -461,7 +463,7 @@
         var first = minesMult(state.minesCount, 1);
         cell('a', 'Safe tiles', String(25 - state.minesCount));
         cell('b', 'First tile', first.toFixed(2) + '×');
-        cell('c', 'Win (1 tile)', fmt(Math.floor(b * first)));
+        cell('c', 'Win (1 tile)', fmt(payFor(b, first)));
       }
     }
   }
@@ -878,7 +880,7 @@
     r.innerHTML = '';
     var items = ['Min bet ' + fmt(L.min), 'Max bet ' + fmt(L.max)];
     if(L.daily) items.push('Daily limit ' + fmt(L.daily) + (state.me && L.wageredToday != null ? ' (' + fmt(L.wageredToday) + ' used today)' : ''));
-    items.push('~2% house edge', 'Points have no cash value');
+    items.push('Points have no cash value');
     items.forEach(function(t){ r.appendChild(el('span', 'gm-chip', t)); });
   }
   function updateRulesInPlace(){ var r = root.querySelector('.gm-rules'); if(r) fillRules(r); }
