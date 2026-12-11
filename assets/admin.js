@@ -52,7 +52,7 @@
 
   /* ---------- demo mode (nothing is saved) ---------- */
   var demoDaily = {base:100, step:10, max:300}, demoOff = ['dice'], demoTheme = 'auto', demoBanner = {on:true, text:'🔴 Stream tonight at 21h — bonus hunt with 50 bonuses!', link:'https://www.twitch.tv/oscolderst', linkText:'Watch', style:'red'};
-  var demoGives = [{id:2, title:'Christmas giveaway', prize:'€50 Amazon gift card', status:'open', entries:84, created:Date.now() - 3600e3, ends:Date.now() + 5 * 3600e3},
+  var demoGives = [{id:2, title:'Christmas giveaway', prize:'€50 Amazon gift card', status:'open', price:100, entries:84, tickets:1260, collected:126000, created:Date.now() - 3600e3, ends:Date.now() + 5 * 3600e3},
                    {id:1, title:'1K followers giveaway', prize:'10,000 barrotes', status:'drawn', entries:132, created:Date.now() - 9 * 864e5, winner:'luckyluke', winner_name:'LuckyLuke', drawn:Date.now() - 8 * 864e5}];
   var demoData = null, demoPreds = [{id:1, title:'Will tonight’s bonus hunt finish above 100x?', opt_a:'Above 100x', opt_b:'Below 100x', status:'open', winner:null, pools:[42500, 31200], counts:[18, 11], unpaid:0}];
   function demoApi(method, path, body){
@@ -90,12 +90,12 @@
             totals:{bets:412, wagered:61200, paid:63950}, history:Array.from({length:12}, function(_, i){ var b = 100 + i * 25; return {game:['plinko', 'crash', 'mines', 'blackjack'][i % 4], bet:b, payout:i % 3 ? 0 : b * 3, mult:i % 3 ? 0 : 3, status:'ok', ts:Date.now() - i * 900e3}; })}); }
         if(path.indexOf('/admin/player/') === 0) return res({ok:true, balance:24850});
         if(path === '/admin/giveaways') return res({giveaways:clone(demoGives)});
-        if(path.indexOf('/admin/giveaways/entries') === 0) return res({entries:demoNames.map(function(n){ return {user:n.toLowerCase(), name:n, ts:Date.now()}; })});
-        if(path === '/admin/giveaways/create'){ demoGives.unshift({id:demoGives.length + 1, title:body.title, prize:body.prize, status:'open', entries:0, created:Date.now(), ends:body.minutes ? Date.now() + body.minutes * 60000 : null}); return res({ok:true}); }
+        if(path.indexOf('/admin/giveaways/entries') === 0) return res({entries:demoNames.map(function(n, i){ return {user:n.toLowerCase(), name:n, ts:Date.now(), tickets:50 - i * 6, spent:(50 - i * 6) * 100}; })});
+        if(path === '/admin/giveaways/create'){ demoGives.unshift({id:demoGives.length + 1, title:body.title, prize:body.prize, price:body.price || 0, status:'open', entries:0, tickets:0, collected:0, created:Date.now(), ends:body.minutes ? Date.now() + body.minutes * 60000 : null}); return res({ok:true}); }
         if(path.indexOf('/admin/giveaways/') === 0){ var gv = demoGives.filter(function(x){ return x.id === body.id; })[0];
           if(path.slice(-5) === 'close') gv.status = 'closed';
           if(path.slice(-4) === 'draw'){ gv.status = 'drawn'; gv.winner = 'spinqueen'; gv.winner_name = 'spinqueen'; gv.drawn = Date.now(); return res({ok:true, winner:{user:'spinqueen', name:'spinqueen'}, pool:gv.entries}); }
-          if(path.slice(-6) === 'cancel') gv.status = 'cancelled';
+          if(path.slice(-6) === 'cancel'){ gv.status = 'cancelled'; return res({ok:true, refunded:gv.entries, remaining:0}); }
           if(path.slice(-4) === 'hide') gv.hidden = body.hidden === false ? 0 : 1;
           return res({ok:true}); }
         if(path === '/admin/site') return res({banner:clone(demoBanner), theme:demoTheme, styles:['gold', 'red', 'purple', 'green']});
@@ -492,17 +492,25 @@
   function renderGiveaways(body){
     var title = h('input', {type:'text', placeholder:'e.g. Christmas giveaway'}), prize = h('input', {type:'text', placeholder:'e.g. €50 Amazon gift card'});
     var dur = h('select', {}, DURATIONS.map(function(d){ return h('option', {value:d[0], text:d[1]}); }));
+    var price = h('input', {type:'text', inputmode:'numeric', placeholder:'e.g. 100'});
+    var priceField = field('Points per ticket', price, 'Viewers buy as many tickets as they want; each ticket is one more chance.');
+    priceField.style.display = 'none';
+    var kind = h('select', {onchange:function(){ priceField.style.display = kind.value === 'paid' ? '' : 'none'; }}, [
+      h('option', {value:'free', text:'Free — one entry per viewer'}), h('option', {value:'paid', text:'Points — viewers buy tickets'})]);
     var msg = h('p', {class:'adm-hint'});
     body.appendChild(h('div', {class:'adm-card'}, [
       h('div', {class:'adm-label', text:'New giveaway'}),
       h('div', {class:'adm-grid3'}, [field('Title', title), field('Prize', prize), field('Entries close', dur)]),
+      h('div', {class:'adm-grid3', style:'margin-top:12px'}, [field('Entry', kind), priceField]),
       h('div', {class:'adm-row', style:'margin-top:12px'}, [h('button', {type:'button', class:'adm-btn', text:'Start giveaway', onclick:function(){
         if(!title.value.trim()) return note(msg, 'Write a title.', 'err');
-        api('POST', '/admin/giveaways/create', {title:title.value, prize:prize.value, minutes:Number(dur.value)}).then(function(){ render(); })
+        var p = kind.value === 'paid' ? num(price.value) : 0;
+        if(kind.value === 'paid' && !(p > 0)) return note(msg, 'Write how many points one ticket costs.', 'err');
+        api('POST', '/admin/giveaways/create', {title:title.value, prize:prize.value, minutes:Number(dur.value), price:p}).then(function(){ render(); })
           .catch(function(e){ note(msg, e.code === 'one_at_a_time' ? 'Draw or cancel the current giveaway first.' : 'Could not start it.', 'err'); });
       }})]),
       msg,
-      h('p', {class:'adm-hint', text:'Viewers enter on the Home page, the Giveaways page or the pop-up with their Twitch login (free, one entry each). Banned players can’t enter or win. When you draw, a winner is picked at random and shown on the site for 3 days (and on the Giveaways page). “Remove from the site” hides a giveaway everywhere.'})
+      h('p', {class:'adm-hint', text:'Viewers enter on the Home page, the Giveaways page or the pop-up with their Twitch login (free: one entry each; points: as many tickets as they want, more tickets = more chances). Cancelling a points giveaway gives everyone their points back. Banned players can’t enter or win. When you draw, a winner is picked at random and shown on the site for 3 days (and on the Giveaways page). “Remove from the site” hides a giveaway everywhere.'})
     ]));
     var list = h('div');
     body.appendChild(list);
@@ -511,21 +519,28 @@
       r.giveaways.forEach(function(g){ list.appendChild(giveawayCard(g)); });
     }); });
   }
+  function refundRest(id, info, r){
+    note(info, 'Refunding… ' + r.remaining + ' players left');
+    if(r.refunded === 0 && r.failed > 0){ note(info, r.failed + ' refund(s) failed (StreamElements). Use “Finish refunds” to try again.', 'err'); return; }
+    return api('POST', '/admin/giveaways/refund', {id:id}).then(function(n){ if(n.remaining > 0) return refundRest(id, info, n); });
+  }
   function giveawayCard(g){
     var info = h('p', {class:'adm-hint'}), entriesBox = h('div');
     var act = function(path, ask){
       if(ask && !confirm(ask)) return;
       note(info, 'Working…');
       api('POST', path, {id:g.id}).then(function(r){
-        if(r.winner){ alert('🎉 Winner: ' + r.winner.name + '\n(' + r.pool + ' entries in the draw)'); }
-        render();
-      }).catch(function(e){ note(info, e.code === 'no_entries' ? 'Nobody (else) can win: no entries left in the draw.' : 'Failed (' + (e.code || 'error') + ').', 'err'); });
+        if(r.winner){ alert('🎉 Winner: ' + r.winner.name + '\n(' + r.pool + ' players in the draw)'); }
+        if(r.remaining > 0) return refundRest(g.id, info, r);
+      }).then(function(){ render(); }).catch(function(e){ note(info, e.code === 'no_entries' ? 'Nobody (else) can win: no entries left in the draw.' : 'Failed (' + (e.code || 'error') + ').', 'err'); });
     };
     var tools = [];
     if(g.status === 'open') tools.push(h('button', {type:'button', class:'adm-btn adm-btn--ghost', text:'Close entries', onclick:function(){ act('/admin/giveaways/close'); }}));
     if(g.status === 'open' || g.status === 'closed') tools.push(h('button', {type:'button', class:'adm-btn', text:'Draw winner', onclick:function(){ act('/admin/giveaways/draw', 'Draw a random winner now? Entries close.'); }}));
     if(g.status === 'drawn') tools.push(h('button', {type:'button', class:'adm-btn adm-btn--ghost', text:'Re-draw', onclick:function(){ act('/admin/giveaways/draw', 'Pick a different winner?'); }}));
-    if(g.status !== 'cancelled' && g.status !== 'drawn') tools.push(h('button', {type:'button', class:'adm-btn adm-btn--danger', text:'Cancel', onclick:function(){ act('/admin/giveaways/cancel', 'Cancel this giveaway?'); }}));
+    if(g.status !== 'cancelled' && g.status !== 'drawn') tools.push(h('button', {type:'button', class:'adm-btn adm-btn--danger', text:g.price ? 'Cancel & refund' : 'Cancel', onclick:function(){
+      act('/admin/giveaways/cancel', g.price ? 'Cancel this giveaway and give everyone their points back (' + fmt(g.collected) + ' points)?' : 'Cancel this giveaway?'); }}));
+    if(g.status === 'cancelled' && g.unrefunded > 0) tools.push(h('button', {type:'button', class:'adm-btn', text:'Finish refunds (' + g.unrefunded + ' left)', onclick:function(){ act('/admin/giveaways/refund'); }}));
     tools.push(g.hidden
       ? h('button', {type:'button', class:'adm-btn adm-btn--ghost', text:'Show on the site again', onclick:function(){ api('POST', '/admin/giveaways/hide', {id:g.id, hidden:false}).then(function(){ render(); }); }})
       : h('button', {type:'button', class:'adm-btn adm-btn--ghost', text:'Remove from the site', onclick:function(){
@@ -535,11 +550,14 @@
     tools.push(h('button', {type:'button', class:'adm-btn adm-btn--ghost', text:'See entries (' + fmt(g.entries) + ')', onclick:function(){
       entriesBox.innerHTML = '';
       api('GET', '/admin/giveaways/entries?id=' + g.id).then(function(r){
-        entriesBox.appendChild(h('div', {class:'adm-chips'}, r.entries.length ? r.entries.map(function(e){ return nameLink(e.user, e.name); }) : [h('span', {class:'adm-muted', text:'No entries yet.'})]));
+        entriesBox.appendChild(h('div', {class:'adm-chips'}, r.entries.length ? r.entries.map(function(e){
+          return g.price ? h('span', {class:'adm-chip'}, [nameLink(e.user, e.name), h('small', {text:' ×' + fmt(e.tickets)})]) : nameLink(e.user, e.name);
+        }) : [h('span', {class:'adm-muted', text:'No entries yet.'})]));
       });
     }}));
     var label = {open:'Open', closed:'Entries closed', drawn:'Winner drawn', cancelled:'Cancelled'}[g.status] || g.status;
-    var meta = [fmt(g.entries) + ' entries', 'started ' + when(g.created)];
+    var meta = g.price ? ['🎟️ ' + fmt(g.price) + ' points per ticket', fmt(g.entries) + ' players', fmt(g.tickets) + ' tickets', fmt(g.collected) + ' points spent', 'started ' + when(g.created)]
+                       : ['Free', fmt(g.entries) + ' entries', 'started ' + when(g.created)];
     if(g.status === 'open' && g.ends) meta.push('closes ' + when(g.ends));
     return h('div', {class:'adm-card adm-pred'}, [
       h('div', {class:'adm-pred-top'}, [h('span', {class:'adm-pill adm-pill--' + (g.status === 'drawn' ? 'resolved' : g.status === 'closed' ? 'locked' : g.status), text:label}), g.hidden ? h('span', {class:'adm-pill', text:'Removed from site'}) : null, h('b', {text:g.title}), g.prize ? h('span', {class:'adm-muted', text:'— ' + g.prize}) : null]),

@@ -567,6 +567,10 @@ async function setupExtras(env) {
   ]);
   // added later: giveaways can be removed from the site (kept in the admin panel)
   await env.DB.prepare('ALTER TABLE giveaways ADD COLUMN hidden INTEGER DEFAULT 0').run().catch(() => {});
+  // added later: paid giveaways (price in points per ticket; 0 = free, one entry each)
+  for (const q of ['ALTER TABLE giveaways ADD COLUMN price INTEGER DEFAULT 0', 'ALTER TABLE giveaway_entries ADD COLUMN tickets INTEGER DEFAULT 1',
+                   'ALTER TABLE giveaway_entries ADD COLUMN spent INTEGER DEFAULT 0', 'ALTER TABLE giveaway_entries ADD COLUMN refunded INTEGER DEFAULT 0'])
+    await env.DB.prepare(q).run().catch(() => {});
   extrasReady = true;
 }
 async function kvGet(env, k) { const r = await env.DB.prepare('SELECT v, exp FROM kv WHERE k = ?').bind(k).first(); return r && r.exp > Date.now() ? JSON.parse(r.v) : null; }
@@ -610,7 +614,7 @@ async function handleExtras(req, env, path, json, limits) {
     const st = await loadSettings(env), b = st.banner;
     const g = await currentGiveaway(env, null);
     return json({ banner: b && b.on && b.text ? { id: b.id, text: b.text, link: b.link || '', linkText: b.linkText || '', style: b.style || 'gold' } : null,
-                  theme: st.theme || 'auto', giveaway: g && g.status === 'open' ? { id: g.id, title: g.title, prize: g.prize, ends: g.ends, entries: g.entries } : null });
+                  theme: st.theme || 'auto', giveaway: g && g.status === 'open' ? { id: g.id, title: g.title, prize: g.prize, ends: g.ends, entries: g.entries, price: g.price } : null });
   }
 
   /* ---- giveaway: the current one (and whether I entered, when logged in) ---- */
@@ -623,7 +627,7 @@ async function handleExtras(req, env, path, json, limits) {
   if (path === '/giveaways' && req.method === 'GET') {
     const user = await verify(env, req.headers.get('Authorization'));
     const current = await currentGiveaway(env, user);
-    const past = (await env.DB.prepare("SELECT g.id, g.title, g.prize, g.winner_name AS winner, g.drawn, (SELECT COUNT(*) FROM giveaway_entries e WHERE e.gid = g.id) AS entries FROM giveaways g WHERE g.status = 'drawn' AND COALESCE(g.hidden, 0) = 0 ORDER BY g.drawn DESC LIMIT 20").all()).results;
+    const past = (await env.DB.prepare("SELECT g.id, g.title, g.prize, g.winner_name AS winner, g.drawn, COALESCE(g.price, 0) AS price, (SELECT COUNT(*) FROM giveaway_entries e WHERE e.gid = g.id) AS entries, (SELECT COALESCE(SUM(COALESCE(e.tickets, 1)), 0) FROM giveaway_entries e WHERE e.gid = g.id) AS tickets FROM giveaways g WHERE g.status = 'drawn' AND COALESCE(g.hidden, 0) = 0 ORDER BY g.drawn DESC LIMIT 20").all()).results;
     return json({ current, past: past.filter(x => !current || x.id !== current.id) });
   }
 
@@ -745,10 +749,27 @@ async function handleExtras(req, env, path, json, limits) {
 /* Routes for logged-in players. Returns a Response or null. */
 async function handlePlayerExtras(req, env, path, json, limits, user) {
   if (path === '/giveaway/enter' && req.method === 'POST') {
+    const body = await req.json().catch(() => ({}));
     const g = await currentGiveaway(env, user);
     if (!g || g.status !== 'open') return json({ error: 'giveaway_closed', giveaway: g }, 409);
-    await env.DB.prepare('INSERT OR IGNORE INTO giveaway_entries (gid, user, name, ts) VALUES (?, ?, ?, ?)').bind(g.id, user.login, user.name, Date.now()).run();
-    return json({ giveaway: await currentGiveaway(env, user) });
+    if (!g.price) {                                   // free: one entry each
+      await env.DB.prepare('INSERT OR IGNORE INTO giveaway_entries (gid, user, name, ts, tickets, spent) VALUES (?, ?, ?, ?, 1, 0)').bind(g.id, user.login, user.name, Date.now()).run();
+      return json({ giveaway: await currentGiveaway(env, user) });
+    }
+    // paid: buy as many tickets as you like, each one is one more chance in the draw
+    const tickets = Number(body.tickets);
+    if (!Number.isInteger(tickets) || tickets < 1 || tickets > 1000000) return json({ error: 'bad_tickets' }, 400);
+    const cost = tickets * g.price;
+    if (!(await lock(env, user.login))) return json({ error: 'busy' }, 429);
+    try {
+      const balance = await getPoints(env, user.login);
+      if (balance < cost) return json({ error: 'not_enough_points', balance, giveaway: g }, 403);
+      const debit = await addPoints(env, user.login, -cost);
+      if (!debit.ok) return json({ error: 'points_error' }, 502);
+      await env.DB.prepare('INSERT INTO giveaway_entries (gid, user, name, ts, tickets, spent) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(gid, user) DO UPDATE SET tickets = COALESCE(tickets, 1) + excluded.tickets, spent = COALESCE(spent, 0) + excluded.spent, name = excluded.name')
+        .bind(g.id, user.login, user.name, Date.now(), tickets, cost).run();
+      return json({ giveaway: await currentGiveaway(env, user), balance: debit.balance, bought: tickets, cost });
+    } finally { await unlock(env, user.login); }
   }
   /* ---- daily reward: once per day (Portugal time), with a streak of days in a row ---- */
   if (path === '/daily' && req.method === 'GET') {
@@ -893,10 +914,23 @@ async function currentGiveaway(env, user) {
     await env.DB.prepare("UPDATE giveaways SET status = 'closed', closed = ? WHERE id = ? AND status = 'open'").bind(g.ends, g.id).run();
     g.status = 'closed'; g.closed = g.ends;
   }
-  const n = await env.DB.prepare('SELECT COUNT(*) AS c FROM giveaway_entries WHERE gid = ?').bind(g.id).first();
-  const mine = user ? await env.DB.prepare('SELECT 1 FROM giveaway_entries WHERE gid = ? AND user = ?').bind(g.id, user.login).first() : null;
-  return { id: g.id, title: g.title, prize: g.prize, status: g.status, ends: g.ends, entries: n ? n.c : 0, entered: !!mine,
+  const n = await env.DB.prepare('SELECT COUNT(*) AS c, COALESCE(SUM(COALESCE(tickets, 1)), 0) AS t FROM giveaway_entries WHERE gid = ?').bind(g.id).first();
+  const mine = user ? await env.DB.prepare('SELECT COALESCE(tickets, 1) AS t, COALESCE(spent, 0) AS s FROM giveaway_entries WHERE gid = ? AND user = ?').bind(g.id, user.login).first() : null;
+  return { id: g.id, title: g.title, prize: g.prize, status: g.status, ends: g.ends, price: g.price || 0, entries: n ? n.c : 0, tickets: n ? n.t : 0,
+           entered: !!mine, myTickets: mine ? mine.t : 0, mySpent: mine ? mine.s : 0,
            winner: g.status === 'drawn' ? g.winner_name : null, won: !!(user && g.status === 'drawn' && g.winner === user.login) };
+}
+
+/* Cancelled paid giveaway: give the points back, 20 players per call (the admin panel repeats until 0 are left). */
+async function refundGiveaway(env, gid) {
+  const rows = (await env.DB.prepare('SELECT user, spent FROM giveaway_entries WHERE gid = ? AND COALESCE(spent, 0) > 0 AND COALESCE(refunded, 0) = 0 LIMIT 20').bind(gid).all()).results;
+  let paid = 0, failed = 0;
+  for (const r of rows) {
+    const ok = (await addPoints(env, r.user, r.spent)).ok;
+    if (ok) { await env.DB.prepare('UPDATE giveaway_entries SET refunded = 1 WHERE gid = ? AND user = ?').bind(gid, r.user).run(); paid++; } else failed++;
+  }
+  const left = await env.DB.prepare('SELECT COUNT(*) AS c FROM giveaway_entries WHERE gid = ? AND COALESCE(spent, 0) > 0 AND COALESCE(refunded, 0) = 0').bind(gid).first();
+  return { refunded: paid, failed, remaining: left ? left.c : 0 };
 }
 
 /* ---------- admin panel: daily reward, games, players, giveaways, site settings, log ---------- */
@@ -997,20 +1031,21 @@ async function handleAdminExtras(req, env, path, json, limits, admin, body) {
   /* giveaways */
   if (path === '/admin/giveaways' && req.method === 'GET') {
     await currentGiveaway(env, null);            // closes one whose end time passed
-    const list = (await env.DB.prepare('SELECT g.*, (SELECT COUNT(*) FROM giveaway_entries e WHERE e.gid = g.id) AS entries FROM giveaways g ORDER BY id DESC LIMIT 15').all()).results;
+    const list = (await env.DB.prepare('SELECT g.*, (SELECT COUNT(*) FROM giveaway_entries e WHERE e.gid = g.id) AS entries, (SELECT COALESCE(SUM(COALESCE(e.tickets, 1)), 0) FROM giveaway_entries e WHERE e.gid = g.id) AS tickets, (SELECT COALESCE(SUM(COALESCE(e.spent, 0)), 0) FROM giveaway_entries e WHERE e.gid = g.id) AS collected, (SELECT COUNT(*) FROM giveaway_entries e WHERE e.gid = g.id AND COALESCE(e.spent, 0) > 0 AND COALESCE(e.refunded, 0) = 0) AS unrefunded FROM giveaways g ORDER BY id DESC LIMIT 15').all()).results;
     return json({ giveaways: list });
   }
   if (path === '/admin/giveaways/entries' && req.method === 'GET') {
     const id = nInt(q.get('id'), 1, 1e12);
-    return json({ entries: (await env.DB.prepare('SELECT user, name, ts FROM giveaway_entries WHERE gid = ? ORDER BY ts LIMIT 2000').bind(id).all()).results });
+    return json({ entries: (await env.DB.prepare('SELECT user, name, ts, COALESCE(tickets, 1) AS tickets, COALESCE(spent, 0) AS spent FROM giveaway_entries WHERE gid = ? ORDER BY tickets DESC, ts LIMIT 2000').bind(id).all()).results });
   }
   if (path === '/admin/giveaways/create' && req.method === 'POST') {
     const title = String(body.title || '').trim().slice(0, 100), prize = String(body.prize || '').trim().slice(0, 100);
     const minutes = body.minutes ? nInt(body.minutes, 1, 60 * 24 * 60) : 0;
-    if (!title || minutes == null) return json({ error: 'bad_request' }, 400);
+    const price = body.price ? nInt(body.price, 1, 10000000) : 0;
+    if (!title || minutes == null || price == null) return json({ error: 'bad_request' }, 400);
     if (await env.DB.prepare("SELECT 1 FROM giveaways WHERE status IN ('open', 'closed') AND COALESCE(hidden, 0) = 0").first()) return json({ error: 'one_at_a_time' }, 409);
-    await env.DB.prepare("INSERT INTO giveaways (title, prize, status, created, ends) VALUES (?, ?, 'open', ?, ?)").bind(title, prize, Date.now(), minutes ? Date.now() + minutes * 60000 : null).run();
-    await logAdmin(env, admin, 'giveaway.create', title + (prize ? ' — ' + prize : '') + (minutes ? ' (' + minutes + ' min)' : ''));
+    await env.DB.prepare("INSERT INTO giveaways (title, prize, status, created, ends, price) VALUES (?, ?, 'open', ?, ?, ?)").bind(title, prize, Date.now(), minutes ? Date.now() + minutes * 60000 : null, price).run();
+    await logAdmin(env, admin, 'giveaway.create', title + (prize ? ' — ' + prize : '') + (minutes ? ' (' + minutes + ' min)' : '') + (price ? ', ' + price + ' points per ticket' : ', free'));
     return json({ ok: true });
   }
   if (path.startsWith('/admin/giveaways/') && req.method === 'POST') {
@@ -1025,9 +1060,11 @@ async function handleAdminExtras(req, env, path, json, limits, admin, body) {
     if (path === '/admin/giveaways/draw') {
       if (g.status === 'cancelled') return json({ error: 'cancelled' }, 409);
       // banned players and the previous winner (on a re-draw) can't win
-      const pool = (await env.DB.prepare('SELECT user, name FROM giveaway_entries WHERE gid = ? AND user NOT IN (SELECT user FROM bans) AND user IS NOT ?').bind(g.id, g.winner).all()).results;
+      const pool = (await env.DB.prepare('SELECT user, name, COALESCE(tickets, 1) AS tickets FROM giveaway_entries WHERE gid = ? AND user NOT IN (SELECT user FROM bans) AND user IS NOT ?').bind(g.id, g.winner).all()).results;
       if (!pool.length) return json({ error: 'no_entries' }, 409);
-      const w = pool[randInt(pool.length)];
+      // every ticket is one chance: pick a random ticket, its owner wins
+      let r = randInt(pool.reduce((a, x) => a + x.tickets, 0)), w = pool[0];
+      for (const x of pool) { if (r < x.tickets) { w = x; break; } r -= x.tickets; }
       await env.DB.prepare("UPDATE giveaways SET status = 'drawn', winner = ?, winner_name = ?, drawn = ?, closed = COALESCE(closed, ?) WHERE id = ?").bind(w.user, w.name, Date.now(), Date.now(), g.id).run();
       await logAdmin(env, admin, g.winner ? 'giveaway.redraw' : 'giveaway.draw', g.title + ': ' + w.name + ' won (' + pool.length + ' in the draw)');
       return json({ ok: true, winner: w, pool: pool.length });
@@ -1039,9 +1076,14 @@ async function handleAdminExtras(req, env, path, json, limits, admin, body) {
       return json({ ok: true });
     }
     if (path === '/admin/giveaways/cancel') {
+      if (g.status === 'drawn') return json({ error: 'already_drawn' }, 409);
       await env.DB.prepare("UPDATE giveaways SET status = 'cancelled', closed = COALESCE(closed, ?) WHERE id = ?").bind(Date.now(), g.id).run();
-      await logAdmin(env, admin, 'giveaway.cancel', g.title);
-      return json({ ok: true });
+      await logAdmin(env, admin, 'giveaway.cancel', g.title + (g.price ? ' (points refunded)' : ''));
+      return json({ ok: true, ...(await refundGiveaway(env, g.id)) });
+    }
+    if (path === '/admin/giveaways/refund') {
+      if (g.status !== 'cancelled') return json({ error: 'not_cancelled' }, 409);
+      return json({ ok: true, ...(await refundGiveaway(env, g.id)) });
     }
   }
 

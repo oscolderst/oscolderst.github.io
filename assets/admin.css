@@ -123,6 +123,7 @@
 .adm-namelink{background:none;border:0;padding:0;color:var(--text);font:inherit;font-weight:700;cursor:pointer;text-align:left;}
 .adm-namelink:hover{color:var(--accent);text-decoration:underline;}
 .adm-chips{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:6px;}
+.adm-chip small{color:var(--accent);font-weight:800;}
 .adm-winner{padding:10px 12px;border-radius:12px;background:rgba(255,182,72,.1);border:1px solid rgba(255,182,72,.3);font-size:14px;}
 .adm-preview-line{margin:10px 0 12px;padding:10px 12px;border-radius:10px;background:#1b1b20;color:#d6d6de;font-size:13px;line-height:1.5;}
 .adm-stat.is-up b{color:#5fe39a;}

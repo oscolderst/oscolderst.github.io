@@ -174,7 +174,7 @@
     var cached = null; try{ cached = sessionStorage.getItem('oscolderst_se_channel'); }catch(e){}
     ubChannel = cached ? Promise.resolve(cached) : ubJSON(UB.api + '/channels/' + UB.channel).then(function(c){ try{ sessionStorage.setItem('oscolderst_se_channel', c._id); }catch(e){} return c._id; });
     ubChannel.then(function(id){ return ubJSON(UB.api + '/loyalty/' + id); }).then(function(d){
-      var n = d && ((d.loyalty && d.loyalty.name) || d.name); if(n){ ubState.label = n; ubRender(); }
+      var n = d && ((d.loyalty && d.loyalty.name) || d.name); if(n){ ubState.label = n; window.OSC_POINTS_NAME = n; ubRender(); }
     }).catch(function(){});
     return ubChannel;
   }
@@ -430,7 +430,7 @@
   // giveaway card / page / pop-up (not in the admin panel)
   if(!/^\/admin\//.test(location.pathname) && !window.OSC_GIVEAWAY){
     var gws = document.createElement('script');
-    gws.src = '/assets/giveaway.js?v=20261211j';
+    gws.src = '/assets/giveaway.js?v=20261211l';
     document.body.appendChild(gws);
   }
   // other scripts (giveaway) can start the same Twitch login
