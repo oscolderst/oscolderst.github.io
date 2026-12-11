@@ -323,6 +323,10 @@
       bar.appendChild(lo);
       return bar;
     }
+    if(me && me.banned){
+      bar.appendChild(el('p', 'gm-notice', 'Your account can’t play right now. If you think this is a mistake, open a support ticket.'));
+      return bar;
+    }
     if(!me && state.notice){
       bar.appendChild(el('p', 'gm-notice', state.notice)); state.notice = '';
       return bar;
@@ -339,9 +343,16 @@
     if(up != null){ b.classList.remove('is-up', 'is-down'); void b.offsetWidth; b.classList.add(up ? 'is-up' : 'is-down'); }
   }
 
+  // games turned off in the admin panel are hidden (one already running stays reachable to finish it)
+  function visibleTabs(){
+    var off = limits().disabled || [];
+    return TABS.filter(function(t){ return off.indexOf(t.id) === -1 || (t.id === 'mines' && state.minesGame) || (t.id === 'blackjack' && state.bjGame) || (t.id === 'crash' && state.crashGame); });
+  }
   function renderTabs(){
     var tabs = el('div', 'gm-tabs'); tabs.setAttribute('role', 'tablist');
-    TABS.forEach(function(t){
+    var shown = visibleTabs();
+    if(!shown.some(function(t){ return t.id === state.game; }) && shown.length) state.game = shown[0].id;
+    shown.forEach(function(t){
       var b = btn('gm-tab' + (state.game === t.id ? ' is-on' : '') + (t.soon ? ' is-soon' : ''), t.icon + '<span>' + t.label + '</span>' + (t.soon ? '<small>Soon</small>' : ((t.id === 'mines' && state.minesGame) || (t.id === 'blackjack' && state.bjGame) || (t.id === 'crash' && state.crashGame) ? '<i class="gm-tab-dot" title="Game in progress"></i>' : '')));
       b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(state.game === t.id));
       if(t.soon) b.disabled = true;
@@ -1134,6 +1145,8 @@
     daily_limit:'You reached today’s betting limit. Come back tomorrow!',
     busy:'Your last bet is still being processed, try again in a second.',
     bad_bet:'Check the bet amount.',
+    banned:'Your account can’t play right now. If you think this is a mistake, open a support ticket.',
+    game_disabled:'This game is turned off for now.',
     points_error:'Couldn’t reach StreamElements, no points were taken. Try again.',
     payout_failed:'Your win could not be paid automatically. It was logged — please open a support ticket.'
   };

@@ -326,6 +326,47 @@
   .clips-empty a:hover{text-decoration:underline;}
 
   /* Community page */
+  /* Home: giveaway card (only while there is a giveaway) */
+  .giveaway-sec{padding:0 0 48px;}
+  .giveaway-sec[hidden]{display:none;}
+  .gw-card{position:relative;overflow:hidden;display:flex;align-items:center;gap:22px;padding:22px 26px;border-radius:24px;
+    background:radial-gradient(circle at 0% 0%,rgba(255,182,72,.22),transparent 45%),radial-gradient(circle at 100% 100%,rgba(145,70,255,.2),transparent 50%),#161618;
+    border:1px solid rgba(255,182,72,.35);box-shadow:0 18px 50px -24px rgba(255,182,72,.55);}
+  .gw-card.is-won{border-color:#3ddc84;box-shadow:0 18px 50px -20px rgba(61,220,132,.6);}
+  .gw-gift{flex:none;width:76px;height:76px;display:grid;place-items:center;font-size:42px;border-radius:22px;background:rgba(255,182,72,.12);border:1px solid rgba(255,182,72,.25);animation:gw-bob 3s ease-in-out infinite;}
+  @keyframes gw-bob{50%{transform:translateY(-4px) rotate(-4deg);}}
+  .gw-body{flex:1;min-width:0;}
+  .gw-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+  .gw-tag{font-size:11.5px;font-weight:900;letter-spacing:1.4px;text-transform:uppercase;color:var(--accent);}
+  .gw-pill{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:800;background:rgba(255,255,255,.08);color:var(--muted);}
+  .gw-pill.is-open{background:rgba(61,220,132,.14);color:#5fe39a;}
+  .gw-pill.is-open i{width:7px;height:7px;border-radius:50%;background:#3ddc84;animation:live-pulse 1.4s ease-in-out infinite;}
+  .gw-pill.is-drawn{background:rgba(255,182,72,.14);color:var(--accent);}
+  .gw-title{margin:6px 0 4px;font-size:24px;font-weight:900;letter-spacing:-.3px;}
+  .gw-prize{margin:0;color:#d6d6de;font-size:15px;}
+  .gw-prize b{color:var(--accent-2);}
+  .gw-meta{margin:6px 0 0;color:var(--muted);font-size:13px;}
+  .gw-you{margin:10px 0 0;color:#5fe39a;font-weight:700;font-size:14px;}
+  .gw-msg{margin:8px 0 0;color:#ff8a8a;font-size:13px;}
+  .gw-action{flex:none;}
+  .gw-btn{padding:14px 24px;border-radius:14px;border:0;cursor:pointer;background:linear-gradient(135deg,var(--accent),var(--accent-2));color:#1a1206;font:inherit;font-weight:900;font-size:15px;white-space:nowrap;box-shadow:0 10px 26px -12px rgba(255,182,72,.8);}
+  .gw-btn:hover{filter:brightness(1.06);}
+  .gw-btn:disabled{cursor:default;}
+  .gw-btn.is-login{background:#9146ff;color:#fff;box-shadow:0 10px 26px -12px rgba(145,70,255,.8);}
+  .gw-btn.is-in{background:rgba(61,220,132,.14);color:#5fe39a;box-shadow:none;border:1px solid rgba(61,220,132,.4);}
+  .gw-wait{color:var(--muted);font-weight:700;font-size:14px;}
+  .gw-winner{display:flex;flex-direction:column;align-items:flex-end;padding:10px 16px;border-radius:14px;background:rgba(255,182,72,.1);border:1px solid rgba(255,182,72,.3);}
+  .gw-winner small{font-size:11px;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:var(--muted);}
+  .gw-winner b{font-size:19px;}
+  @media (max-width:760px){
+    .gw-card{flex-direction:column;align-items:flex-start;gap:14px;padding:20px;}
+    .gw-gift{width:60px;height:60px;font-size:32px;border-radius:18px;}
+    .gw-title{font-size:21px;}
+    .gw-action,.gw-btn{width:100%;}
+    .gw-winner{align-items:flex-start;}
+  }
+  @media (prefers-reduced-motion:reduce){ .gw-gift,.gw-pill.is-open i{animation:none;} }
+
   /* Home: "Join Our Community" row of social cards */
   .home-socials{padding:0 0 56px;}
   .hs-head{display:flex;align-items:center;gap:12px;margin-bottom:18px;}
@@ -361,9 +402,23 @@
   .hs-youtube{--hs-bg:linear-gradient(135deg,#ff3b47,#e8121f 55%,#c8000f);--hs-glow:rgba(255,0,51,.6);}
   .hs-instagram{--hs-bg:linear-gradient(35deg,#ffb11f 0%,#ff4d4d 28%,#ee2a7b 58%,#c13584 82%,#a43ad6 100%);--hs-glow:rgba(238,42,123,.6);}
   .hs-discord{--hs-bg:linear-gradient(135deg,#6d78ff,#5865f2 55%,#4450e0);--hs-glow:rgba(88,101,242,.7);}
+  .hs-tiktok{--hs-bg:radial-gradient(circle at 18% 22%,rgba(37,244,238,.45),transparent 48%),radial-gradient(circle at 85% 85%,rgba(254,44,85,.5),transparent 50%),#121214;--hs-glow:rgba(254,44,85,.45);}
+  .hs-x{--hs-bg:linear-gradient(135deg,#34343a,#141417 60%,#0b0b0d);--hs-glow:rgba(255,255,255,.18);}
+  .hs-telegram{--hs-bg:linear-gradient(135deg,#3fb6ea,#229ed9 55%,#1786bd);--hs-glow:rgba(34,158,217,.65);}
+  .hs-kick{--hs-bg:linear-gradient(135deg,#6dff3a,#53fc18 55%,#3bd10a);--hs-glow:rgba(83,252,24,.5);color:#0b0b0d;text-shadow:none;}
+  .hs-kick svg{fill:#0b0b0d;filter:none;}
+  /* 5 or more networks: still one row on wide screens, smaller cards with the icon above the name */
+  .hs-grid[data-n="5"]{grid-template-columns:repeat(5,minmax(0,1fr));}
+  .hs-grid[data-n="6"]{grid-template-columns:repeat(6,minmax(0,1fr));}
+  .hs-grid[data-n="7"]{grid-template-columns:repeat(7,minmax(0,1fr));}
+  .hs-grid[data-n="8"]{grid-template-columns:repeat(8,minmax(0,1fr));}
+  .hs-grid[data-n="5"] .hs-card,.hs-grid[data-n="6"] .hs-card,.hs-grid[data-n="7"] .hs-card,.hs-grid[data-n="8"] .hs-card{flex-direction:column;gap:8px;font-size:19px;height:124px;}
+  .hs-grid[data-n="5"] .hs-card svg,.hs-grid[data-n="6"] .hs-card svg,.hs-grid[data-n="7"] .hs-card svg,.hs-grid[data-n="8"] .hs-card svg{width:30px;height:30px;}
   @media (max-width:1100px){ .hs-card{font-size:23px;height:120px;} .hs-card svg{width:28px;height:28px;} }
+  @media (max-width:1100px){ .hs-grid[data-n]:not([data-n="4"]){grid-template-columns:repeat(4,minmax(0,1fr));} }
   @media (max-width:760px){
-    .hs-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
+    .hs-grid,.hs-grid[data-n]:not([data-n="4"]){grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
+    .hs-grid[data-n] .hs-card{flex-direction:row;}
     .hs-card{height:96px;font-size:20px;gap:9px;border-radius:16px;}
     .hs-card svg{width:24px;height:24px;}
     .hs-head h2{font-size:21px;}
@@ -387,6 +442,13 @@
   .social-card.twitch{--brand:#9146ff;}
   .social-card.instagram{--brand:#e1306c;}
   .social-card.youtube{--brand:#ff0033;}
+  .social-card.tiktok{--brand:#fe2c55;}
+  .social-card.x{--brand:#e7e9ea;}
+  .social-card.telegram{--brand:#229ed9;}
+  .social-card.kick{--brand:#53fc18;}
+  .social-card.tiktok .social-logo{background:radial-gradient(circle at 25% 25%,#25f4ee,transparent 60%),radial-gradient(circle at 80% 80%,#fe2c55,transparent 60%),#111;}
+  .social-card.x .social-logo{background:#000;border:1px solid rgba(255,255,255,.2);}
+  .social-card.kick .social-logo svg{fill:#0b0b0d;}
   .social-logo{
     width:58px;height:58px;border-radius:16px;margin-bottom:18px;
     display:flex;align-items:center;justify-content:center;

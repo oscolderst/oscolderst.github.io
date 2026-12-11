@@ -257,3 +257,15 @@ body.has-sidebar main{max-width:none;padding:0 40px;}
 @media (max-width:340px){
   .mobile-bar:has(.live-badge--mobile:not([hidden])) .mobile-brand{display:none;}
 }
+
+/* ---- announcement banner (set in the admin panel) ---- */
+.site-banner{position:relative;z-index:2;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px 14px;margin:18px 0 6px;padding:11px 46px 11px 18px;border-radius:14px;font-weight:800;font-size:14.5px;line-height:1.4;text-align:center;
+  background:linear-gradient(135deg,var(--accent),var(--accent-2));color:#1a1206;box-shadow:0 10px 30px -14px rgba(255,182,72,.7);}
+.site-banner--red{background:linear-gradient(135deg,#e5383b,#b5121b);color:#fff;box-shadow:0 10px 30px -14px rgba(229,56,59,.8);}
+.site-banner--purple{background:linear-gradient(135deg,#9146ff,#6a2bd9);color:#fff;box-shadow:0 10px 30px -14px rgba(145,70,255,.8);}
+.site-banner--green{background:linear-gradient(135deg,#1fae5b,#14824a);color:#fff;box-shadow:0 10px 30px -14px rgba(31,174,91,.8);}
+.site-banner-link{display:inline-flex;align-items:center;padding:5px 12px;border-radius:999px;background:rgba(0,0,0,.2);color:inherit;text-decoration:none;font-size:13px;white-space:nowrap;}
+.site-banner-link:hover{background:rgba(0,0,0,.3);}
+.site-banner-x{position:absolute;right:8px;top:50%;transform:translateY(-50%);width:30px;height:30px;border-radius:50%;border:0;background:transparent;color:inherit;opacity:.7;font-size:20px;line-height:1;cursor:pointer;}
+.site-banner-x:hover{opacity:1;background:rgba(0,0,0,.15);}
+@media (max-width:640px){ .site-banner{font-size:13.5px;padding:10px 40px 10px 14px;margin-top:14px;} }

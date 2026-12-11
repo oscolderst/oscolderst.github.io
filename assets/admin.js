@@ -1,4 +1,5 @@
-/* Admin panel (/admin/): edit the offers, see offer clicks and run Bonus Hunt predictions.
+/* Admin panel (/admin/): offers, clicks, predictions, giveaways, daily reward, games, players,
+ * site settings (banner, theme, socials) and a log of every change.
  * Login is with Discord; only the Discord IDs listed in the games Worker (ADMIN_DISCORD_IDS) get in.
  * Saving the offers commits data/offers.json to the site repo through the Worker, and GitHub Pages
  * publishes it in a minute or two. Add ?admindemo=1 to try the panel without logging in. */
@@ -50,6 +51,9 @@
   }
 
   /* ---------- demo mode (nothing is saved) ---------- */
+  var demoDaily = {base:100, step:10, max:300}, demoOff = ['dice'], demoTheme = 'auto', demoBanner = {on:true, text:'🔴 Stream tonight at 21h — bonus hunt with 50 bonuses!', link:'https://www.twitch.tv/oscolderst', linkText:'Watch', style:'red'};
+  var demoGives = [{id:2, title:'Christmas giveaway', prize:'€50 Amazon gift card', status:'open', entries:84, created:Date.now() - 3600e3, ends:Date.now() + 5 * 3600e3},
+                   {id:1, title:'1K followers giveaway', prize:'10,000 barrotes', status:'drawn', entries:132, created:Date.now() - 9 * 864e5, winner:'luckyluke', winner_name:'LuckyLuke', drawn:Date.now() - 8 * 864e5}];
   var demoData = null, demoPreds = [{id:1, title:'Will tonight’s bonus hunt finish above 100x?', opt_a:'Above 100x', opt_b:'Below 100x', status:'open', winner:null, pools:[42500, 31200], counts:[18, 11], unpaid:0}];
   function demoApi(method, path, body){
     return new Promise(function(res, rej){
@@ -63,6 +67,44 @@
         if(path === '/admin/image') return res({path:'/assets/img/offers/demo.webp'});
         if(path === '/admin/clicks') return res({offers:[{offer:'vira', total:812, d30:640, d7:201, d1:34}, {offer:'spartibet', total:530, d30:402, d7:120, d1:18}, {offer:'pubs', total:300, d30:210, d7:55, d1:6}],
           daily:Array.from({length:30}, function(_, i){ return {day:new Date(Date.now() - (29 - i) * 864e5).toISOString().slice(0, 10), n:20 + Math.round(30 * Math.abs(Math.sin(i / 3)))}; })});
+        var dd = function(i){ return new Date(Date.now() - i * 864e5).toISOString().slice(0, 10); }, rnd = function(i, k){ return Math.round(k * (0.5 + 0.5 * Math.abs(Math.sin(i * 1.7)))); };
+        var demoNames = ['LuckyLuke', 'spinqueen', 'Taydodrill', 'BonusBoy', 'reelmaster', 'xTiago', 'gatesfan', 'mrwild'];
+        if(path.indexOf('/admin/clicks/export') === 0) return res({rows:[{day:dd(0), offer:'vira', n:34}, {day:dd(0), offer:'pubs', n:6}, {day:dd(1), offer:'vira', n:40}]});
+        if(path.indexOf('/admin/clicks') === 0) return res({offers:[{offer:'vira', total:812, d30:640, d7:201, d1:34}, {offer:'spartibet', total:530, d30:402, d7:120, d1:18}, {offer:'pubs', total:300, d30:210, d7:55, d1:6}],
+          daily:Array.from({length:30}, function(_, i){ return {day:dd(29 - i), n:(/offer=/.test(path) ? 8 : 20) + Math.round(30 * Math.abs(Math.sin(i / 3)))}; })});
+        if(path === '/admin/daily') return res({rule:demoDaily, defaults:{base:100, step:10, max:300}, today:dd(0),
+          series:Array.from({length:12}, function(_, i){ var c = rnd(i, 40); return {day:dd(11 - i), claims:c, points:c * 140}; }),
+          streaks:demoNames.slice(0, 6).map(function(n, i){ return {user:n.toLowerCase(), name:n, streak:24 - i * 4, last_day:i % 2 ? dd(1) : dd(0)}; }),
+          best:demoNames.slice(0, 6).map(function(n, i){ return {user:n.toLowerCase(), name:n, best:31 - i * 3, total:6200 - i * 700}; }), totals:{players:146, points:182450, claims:1320}});
+        if(path === '/admin/daily/save'){ if(body.reset) demoDaily = {base:100, step:10, max:300}; else demoDaily = {base:body.base, step:body.step, max:body.max}; return res({ok:true, rule:demoDaily}); }
+        if(path === '/admin/games') return res({limits:{min:10, max:500, disabled:demoOff.slice()}, games:['coinflip', 'dice', 'plinko', 'mines', 'blackjack', 'crash'], defaults:{min:10, max:5000}, problems:0,
+          daily:Array.from({length:30}, function(_, i){ var w = rnd(i, 60000) + 5000; return {day:dd(29 - i), bets:Math.round(w / 180), wagered:w, paid:Math.round(w * (0.9 + 0.2 * Math.abs(Math.cos(i)))), players:rnd(i, 40)}; }),
+          by7:[{game:'plinko', bets:820, wagered:96000, paid:94100}, {game:'crash', bets:610, wagered:71000, paid:73500}, {game:'blackjack', bets:300, wagered:52000, paid:50100}, {game:'mines', bets:240, wagered:30100, paid:29000}, {game:'coinflip', bets:150, wagered:18000, paid:18200}, {game:'dice', bets:90, wagered:9000, paid:8700}],
+          by30:[{game:'plinko', wagered:410000}, {game:'crash', wagered:300000}, {game:'blackjack', wagered:215000}, {game:'mines', wagered:120000}, {game:'coinflip', wagered:80000}, {game:'dice', wagered:41000}],
+          wins:demoNames.slice(0, 6).map(function(n, i){ return {user:n.toLowerCase(), name:n, game:['plinko', 'crash', 'mines', 'dice', 'crash', 'blackjack'][i], bet:500 - i * 50, payout:(500 - i * 50) * (40 - i * 6), mult:40 - i * 6, ts:Date.now() - i * 3600e3}; }),
+          players:demoNames.slice(0, 6).map(function(n, i){ return {user:n.toLowerCase(), name:n, bets:300 - i * 40, wagered:60000 - i * 8000, paid:60000 - i * 8000 + (i % 2 ? -1 : 1) * 2500 * (i + 1)}; })});
+        if(path === '/admin/games/save'){ demoOff = body.disabled; return res({ok:true}); }
+        if(path.indexOf('/admin/players') === 0) return res({players:demoNames.map(function(n, i){ return {user:n.toLowerCase(), name:n, last:Date.now() - i * 5400e3, bets:120 - i * 10, banned:i === 6}; })});
+        if(path.indexOf('/admin/player?') === 0){ var lg = decodeURIComponent(path.split('login=')[1]), nm = demoNames.filter(function(n){ return n.toLowerCase() === lg; })[0] || lg;
+          return res({login:lg, name:nm, points:24350, banned:lg === 'gatesfan' ? {reason:'multi-accounting', ts:Date.now() - 2 * 864e5, by:'Demo admin'} : null, daily:{streak:12, best:20, total:2980, claims:40, last_day:dd(0)},
+            totals:{bets:412, wagered:61200, paid:63950}, history:Array.from({length:12}, function(_, i){ var b = 100 + i * 25; return {game:['plinko', 'crash', 'mines', 'blackjack'][i % 4], bet:b, payout:i % 3 ? 0 : b * 3, mult:i % 3 ? 0 : 3, status:'ok', ts:Date.now() - i * 900e3}; })}); }
+        if(path.indexOf('/admin/player/') === 0) return res({ok:true, balance:24850});
+        if(path === '/admin/giveaways') return res({giveaways:clone(demoGives)});
+        if(path.indexOf('/admin/giveaways/entries') === 0) return res({entries:demoNames.map(function(n){ return {user:n.toLowerCase(), name:n, ts:Date.now()}; })});
+        if(path === '/admin/giveaways/create'){ demoGives.unshift({id:demoGives.length + 1, title:body.title, prize:body.prize, status:'open', entries:0, created:Date.now(), ends:body.minutes ? Date.now() + body.minutes * 60000 : null}); return res({ok:true}); }
+        if(path.indexOf('/admin/giveaways/') === 0){ var gv = demoGives.filter(function(x){ return x.id === body.id; })[0];
+          if(path.slice(-5) === 'close') gv.status = 'closed';
+          if(path.slice(-4) === 'draw'){ gv.status = 'drawn'; gv.winner = 'spinqueen'; gv.winner_name = 'spinqueen'; gv.drawn = Date.now(); return res({ok:true, winner:{user:'spinqueen', name:'spinqueen'}, pool:gv.entries}); }
+          if(path.slice(-6) === 'cancel') gv.status = 'cancelled';
+          return res({ok:true}); }
+        if(path === '/admin/site') return res({banner:clone(demoBanner), theme:demoTheme, styles:['gold', 'red', 'purple', 'green']});
+        if(path === '/admin/site/banner'){ demoBanner = clone(body); return res({ok:true}); }
+        if(path === '/admin/site/theme'){ demoTheme = body.theme; return res({ok:true}); }
+        if(path === '/admin/socials') return res({sha:null, data:{socials:[]}});
+        if(path === '/admin/socials/save') return res({ok:true, sha:'demo'});
+        if(path === '/admin/log') return res({log:[['giveaway.draw', 'Christmas giveaway: spinqueen won (84 in the draw)'], ['banner.on', '🔴 Stream tonight at 21h!'], ['player.points', '+500 to luckyluke — giveaway prize'],
+          ['daily.save', 'day 1: 100, +10 per day, max 300'], ['offers.save', '5 offers: VIRA, SPARTIBET, PUBS, PalmSlots, DB.bet'], ['player.ban', 'gatesfan — multi-accounting'], ['prediction.resolve', 'Bonus hunt above 100x?: Above 100x won']]
+          .map(function(x, i){ return {ts:Date.now() - i * 5000e3, admin:i % 3 ? 'godtigas' : 'Demo admin', action:x[0], detail:x[1]}; })});
         if(path === '/admin/predictions') return res({predictions:clone(demoPreds)});
         if(path === '/admin/predictions/create'){ demoPreds.unshift({id:demoPreds.length + 1, title:body.title, opt_a:body.a, opt_b:body.b, status:'open', winner:null, pools:[0, 0], counts:[0, 0], unpaid:0}); return res({ok:true}); }
         var p = demoPreds.filter(function(x){ return x.id === body.id; })[0];
@@ -95,6 +137,9 @@
     });
   }
 
+  var TABS = [['offers', 'Offers'], ['clicks', 'Clicks'], ['predictions', 'Predictions'], ['giveaways', 'Giveaways'], ['daily', 'Daily reward'],
+              ['games', 'Games'], ['players', 'Players'], ['site', 'Site'], ['log', 'Log']];
+
   /* ---------- state ---------- */
   var state = {name:null, tab:'offers', loginError:'', offers:null, sha:null, sel:0, dirty:false, saving:false, info:null};
   window.addEventListener('beforeunload', function(e){ if(state.dirty){ e.preventDefault(); e.returnValue = ''; } });
@@ -104,7 +149,7 @@
     if(!state.name){ renderLogin(); return; }
     var bar = h('div', {class:'adm-bar'}, [
       h('div', {class:'adm-title'}, [h('b', {text:'Admin panel'}), h('span', {text:'Logged in as ' + state.name})]),
-      h('div', {class:'adm-tabs'}, [['offers', 'Offers'], ['clicks', 'Clicks'], ['predictions', 'Predictions']].map(function(t){
+      h('div', {class:'adm-tabs'}, TABS.map(function(t){
         return h('button', {type:'button', class:'adm-tab' + (state.tab === t[0] ? ' is-on' : ''), text:t[1], onclick:function(){ if(state.tab === 'offers' && state.dirty && t[0] !== 'offers' && !confirm('You have unsaved changes to the offers. Leave anyway?')) return; state.tab = t[0]; render(); }});
       })),
       h('button', {type:'button', class:'adm-link', text:'Log out', onclick:function(){ ls(STORE, null); state.name = null; render(); }})
@@ -112,9 +157,8 @@
     root.appendChild(bar);
     var body = h('div', {class:'adm-body'});
     root.appendChild(body);
-    if(state.tab === 'offers') renderOffers(body);
-    else if(state.tab === 'clicks') renderClicks(body);
-    else renderPredictions(body);
+    ({offers:renderOffers, clicks:renderClicks, predictions:renderPredictions, giveaways:renderGiveaways, daily:renderDaily,
+      games:renderGames, players:renderPlayers, site:renderSite, log:renderLog}[state.tab] || renderOffers)(body);
   }
 
   function renderLogin(){
@@ -296,24 +340,92 @@
     });
   }
 
+  /* ---------- shared: 30-day bar chart, stat tiles, dates ---------- */
+  var MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'], WD = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  // byDay: {'YYYY-MM-DD': number}. Always shows the last 30 days, oldest on the left.
+  function last30(byDay){
+    var days = [];
+    for(var i = 29; i >= 0; i--){
+      var dt = new Date(Date.now() - i * 864e5), key = dt.toISOString().slice(0, 10);
+      days.push({key:key, n:Number(byDay[key]) || 0, back:i, label:dt.getUTCDate() + ' ' + MONTHS[dt.getUTCMonth()], wd:WD[dt.getUTCDay()],
+                 num:dt.getUTCDate(), mon:(i === 29 || dt.getUTCDate() === 1) ? MONTHS[dt.getUTCMonth()] : ''});
+    }
+    return days;
+  }
+  function chart30(days, unit){
+    var max = Math.max.apply(null, days.map(function(d){ return d.n; }).concat([1]));
+    return h('div', {class:'adm-chart'}, days.map(function(d){
+      var cls = 'adm-col' + (d.back === 0 ? ' is-today' : '') + (d.back % 3 === 0 ? ' lbl-3' : '') + (d.back % 5 === 0 ? ' lbl-5' : '') + (d.n ? '' : ' is-zero');
+      return h('div', {class:cls, title:d.wd + ' ' + d.label + ': ' + fmt(d.n) + ' ' + unit}, [
+        h('span', {class:'adm-col-n', text:d.n ? short(d.n) : ''}),
+        h('div', {class:'adm-col-bar'}, [h('i', {style:'height:' + (d.n ? Math.max(3, d.n / max * 100) : 0) + '%'})]),
+        h('span', {class:'adm-col-d'}, [h('small', {text:d.wd}), h('b', {text:String(d.num)}), h('em', {text:d.mon || ' '})])
+      ]);
+    }));
+  }
+  function stat(label, value, sub, cls){ return h('div', {class:'adm-stat' + (cls ? ' ' + cls : '')}, [h('span', {text:label}), h('b', {text:value}), sub ? h('small', {text:sub}) : null]); }
+  function short(n){ n = Number(n) || 0; return n >= 1e6 ? (Math.round(n / 1e5) / 10) + 'M' : n >= 1e4 ? Math.round(n / 1000) + 'K' : fmt(n); }
+  function sum(list, k){ return list.reduce(function(a, x){ return a + (Number(k ? x[k] : x.n) || 0); }, 0); }
+  function when(ts){ if(!ts) return '—'; var d = new Date(ts); return d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
+  function ago(ts){
+    if(!ts) return '—';
+    var s = Math.round((Date.now() - ts) / 1000);
+    if(s < 60) return 'just now'; if(s < 3600) return Math.floor(s / 60) + ' min ago'; if(s < 86400) return Math.floor(s / 3600) + ' h ago';
+    return Math.floor(s / 86400) + ' days ago';
+  }
+  function table(cols, rows, empty){
+    var t = h('table', {class:'adm-table'}, [h('thead', {}, [h('tr', {}, cols.map(function(c){ return h('th', {text:c}); }))])]);
+    var tb = h('tbody');
+    if(!rows.length) tb.appendChild(h('tr', {}, [h('td', {colspan:cols.length, class:'adm-muted', text:empty || 'Nothing yet.'})]));
+    rows.forEach(function(r){ tb.appendChild(h('tr', {}, r.map(function(c){ return c && c.nodeType ? h('td', {}, [c]) : h('td', {text:c == null ? '—' : String(c)}); }))); });
+    t.appendChild(tb);
+    return h('div', {class:'adm-table-wrap'}, [t]);
+  }
+  function loading(body, what, fn){
+    var p = h('p', {class:'adm-muted', text:'Loading ' + what + '…'});
+    body.appendChild(p);
+    return fn().then(function(){ p.remove(); }).catch(function(e){ p.textContent = 'Could not load ' + what + (e && e.code ? ' (' + e.code + ')' : '') + '.'; p.className = 'adm-err'; });
+  }
+  function note(el, txt, kind){ el.textContent = txt; el.className = 'adm-hint' + (kind ? ' adm-' + kind : ''); }
+  function num(v){ var n = Number(String(v).replace(/[\s,]/g, '')); return Number.isFinite(n) ? Math.round(n) : NaN; }
+  function goPlayer(login){ state.player = login; state.tab = 'players'; render(); window.scrollTo(0, 0); }
+  function nameLink(login, name){ return h('button', {type:'button', class:'adm-namelink', text:name || login, onclick:function(){ goPlayer(login); }}); }
+
   /* ---------- clicks ---------- */
   function renderClicks(body){
-    body.appendChild(h('p', {class:'adm-muted', text:'Loading clicks…'}));
-    api('GET', '/admin/clicks').then(function(r){
-      body.innerHTML = '';
+    var offer = state.clickOffer || '';
+    loading(body, 'clicks', function(){ return api('GET', '/admin/clicks' + (offer ? '?offer=' + encodeURIComponent(offer) : '')).then(function(r){
       var names = {}; (state.offers || []).forEach(function(o){ names[o.id] = o.name; });
-      var max = Math.max.apply(null, r.daily.map(function(d){ return d.n; }).concat([1]));
+      var byDay = {}; r.daily.forEach(function(d){ byDay[d.day] = d.n; });
+      var days = last30(byDay), total = sum(days);
+      var best = days.reduce(function(a, d){ return d.n > a.n ? d : a; }, days[0]);
+      var pick = h('select', {onchange:function(e){ state.clickOffer = e.target.value; render(); }}, [h('option', {value:'', text:'All offers'})].concat(r.offers.map(function(o){
+        var opt = h('option', {value:o.offer, text:names[o.offer] || o.offer}); if(o.offer === offer) opt.selected = true; return opt;
+      })));
       body.appendChild(h('div', {class:'adm-card'}, [
-        h('div', {class:'adm-label', text:'Clicks per day (last 30 days)'}),
-        h('div', {class:'adm-chart'}, r.daily.map(function(d){ return h('i', {style:'height:' + Math.max(2, d.n / max * 100) + '%', title:d.day + ': ' + d.n}); }))
+        h('div', {class:'adm-cardhead'}, [
+          h('div', {class:'adm-label', text:'Clicks per day (last 30 days)' + (offer ? ' — ' + (names[offer] || offer) : '')}),
+          h('div', {class:'adm-row'}, [pick, h('button', {type:'button', class:'adm-btn adm-btn--ghost adm-btn--sm', text:'Export CSV', onclick:exportClicks})])
+        ]),
+        h('div', {class:'adm-stats'}, [
+          stat('Today', fmt(days[29].n)), stat('Yesterday', fmt(days[28].n)), stat('Last 7 days', fmt(sum(days.slice(23)))),
+          stat('Last 30 days', fmt(total), 'avg ' + fmt(Math.round(total / 30)) + ' / day'),
+          stat('Best day', best.n ? fmt(best.n) : '—', best.n ? best.wd + ' ' + best.label : '')
+        ]),
+        chart30(days, 'clicks')
       ]));
-      var t = h('table', {class:'adm-table'}, [h('thead', {}, [h('tr', {}, ['Offer', 'Today', '7 days', '30 days', 'All time'].map(function(x){ return h('th', {text:x}); }))])]);
-      var tb = h('tbody');
-      if(!r.offers.length) tb.appendChild(h('tr', {}, [h('td', {colspan:5, class:'adm-muted', text:'No clicks yet.'})]));
-      r.offers.forEach(function(o){ tb.appendChild(h('tr', {}, [h('td', {text:names[o.offer] || o.offer}), h('td', {text:fmt(o.d1)}), h('td', {text:fmt(o.d7)}), h('td', {text:fmt(o.d30)}), h('td', {text:fmt(o.total)})])); });
-      t.appendChild(tb);
-      body.appendChild(h('div', {class:'adm-card'}, [t, h('p', {class:'adm-hint', text:'A click is counted each time someone presses "Claim bonus". No cookies, nothing personal.'})]));
-    }).catch(function(){ body.innerHTML = ''; body.appendChild(h('p', {class:'adm-err', text:'Could not load the clicks.'})); });
+      body.appendChild(h('div', {class:'adm-card'}, [
+        table(['Offer', 'Today', '7 days', '30 days', 'All time'], r.offers.map(function(o){ return [names[o.offer] || o.offer, fmt(o.d1), fmt(o.d7), fmt(o.d30), fmt(o.total)]; }), 'No clicks yet.'),
+        h('p', {class:'adm-hint', text:'A click is counted each time someone presses "Claim bonus". No cookies, nothing personal.'})
+      ]));
+    }); });
+  }
+  function exportClicks(){
+    api('GET', '/admin/clicks/export').then(function(r){
+      var csv = 'day,offer,clicks\n' + r.rows.map(function(x){ return x.day + ',' + x.offer + ',' + x.n; }).join('\n') + '\n';
+      var a = h('a', {href:URL.createObjectURL(new Blob([csv], {type:'text/csv'})), download:'oscolderst-clicks-' + new Date().toISOString().slice(0, 10) + '.csv'});
+      document.body.appendChild(a); a.click(); a.remove();
+    }).catch(function(){ alert('Could not export the clicks.'); });
   }
 
   /* ---------- predictions ---------- */
@@ -372,6 +484,320 @@
     return api('POST', '/admin/predictions/payout', {id:id}).then(function(r){
       if(r.remaining > 0){ info.textContent = r.remaining + ' payouts left…'; return payRest(id, info); }
     });
+  }
+
+  /* ---------- giveaways ---------- */
+  var DURATIONS = [[0, 'No end time (close it yourself)'], [15, '15 minutes'], [30, '30 minutes'], [60, '1 hour'], [120, '2 hours'], [360, '6 hours'], [1440, '24 hours'], [4320, '3 days'], [10080, '7 days']];
+  function renderGiveaways(body){
+    var title = h('input', {type:'text', placeholder:'e.g. Christmas giveaway'}), prize = h('input', {type:'text', placeholder:'e.g. €50 Amazon gift card'});
+    var dur = h('select', {}, DURATIONS.map(function(d){ return h('option', {value:d[0], text:d[1]}); }));
+    var msg = h('p', {class:'adm-hint'});
+    body.appendChild(h('div', {class:'adm-card'}, [
+      h('div', {class:'adm-label', text:'New giveaway'}),
+      h('div', {class:'adm-grid3'}, [field('Title', title), field('Prize', prize), field('Entries close', dur)]),
+      h('div', {class:'adm-row', style:'margin-top:12px'}, [h('button', {type:'button', class:'adm-btn', text:'Start giveaway', onclick:function(){
+        if(!title.value.trim()) return note(msg, 'Write a title.', 'err');
+        api('POST', '/admin/giveaways/create', {title:title.value, prize:prize.value, minutes:Number(dur.value)}).then(function(){ render(); })
+          .catch(function(e){ note(msg, e.code === 'one_at_a_time' ? 'Draw or cancel the current giveaway first.' : 'Could not start it.', 'err'); });
+      }})]),
+      msg,
+      h('p', {class:'adm-hint', text:'Viewers enter on the Home page with their Twitch login (free, one entry each). Banned players can’t enter or win. When you draw, a winner is picked at random and shown on the site for 3 days.'})
+    ]));
+    var list = h('div');
+    body.appendChild(list);
+    loading(list, 'giveaways', function(){ return api('GET', '/admin/giveaways').then(function(r){
+      if(!r.giveaways.length) list.appendChild(h('p', {class:'adm-muted', text:'No giveaways yet.'}));
+      r.giveaways.forEach(function(g){ list.appendChild(giveawayCard(g)); });
+    }); });
+  }
+  function giveawayCard(g){
+    var info = h('p', {class:'adm-hint'}), entriesBox = h('div');
+    var act = function(path, ask){
+      if(ask && !confirm(ask)) return;
+      note(info, 'Working…');
+      api('POST', path, {id:g.id}).then(function(r){
+        if(r.winner){ alert('🎉 Winner: ' + r.winner.name + '\n(' + r.pool + ' entries in the draw)'); }
+        render();
+      }).catch(function(e){ note(info, e.code === 'no_entries' ? 'Nobody (else) can win: no entries left in the draw.' : 'Failed (' + (e.code || 'error') + ').', 'err'); });
+    };
+    var tools = [];
+    if(g.status === 'open') tools.push(h('button', {type:'button', class:'adm-btn adm-btn--ghost', text:'Close entries', onclick:function(){ act('/admin/giveaways/close'); }}));
+    if(g.status === 'open' || g.status === 'closed') tools.push(h('button', {type:'button', class:'adm-btn', text:'Draw winner', onclick:function(){ act('/admin/giveaways/draw', 'Draw a random winner now? Entries close.'); }}));
+    if(g.status === 'drawn') tools.push(h('button', {type:'button', class:'adm-btn adm-btn--ghost', text:'Re-draw', onclick:function(){ act('/admin/giveaways/draw', 'Pick a different winner?'); }}));
+    if(g.status !== 'cancelled' && g.status !== 'drawn') tools.push(h('button', {type:'button', class:'adm-btn adm-btn--danger', text:'Cancel', onclick:function(){ act('/admin/giveaways/cancel', 'Cancel this giveaway?'); }}));
+    tools.push(h('button', {type:'button', class:'adm-btn adm-btn--ghost', text:'See entries (' + fmt(g.entries) + ')', onclick:function(){
+      entriesBox.innerHTML = '';
+      api('GET', '/admin/giveaways/entries?id=' + g.id).then(function(r){
+        entriesBox.appendChild(h('div', {class:'adm-chips'}, r.entries.length ? r.entries.map(function(e){ return nameLink(e.user, e.name); }) : [h('span', {class:'adm-muted', text:'No entries yet.'})]));
+      });
+    }}));
+    var label = {open:'Open', closed:'Entries closed', drawn:'Winner drawn', cancelled:'Cancelled'}[g.status] || g.status;
+    var meta = [fmt(g.entries) + ' entries', 'started ' + when(g.created)];
+    if(g.status === 'open' && g.ends) meta.push('closes ' + when(g.ends));
+    return h('div', {class:'adm-card adm-pred'}, [
+      h('div', {class:'adm-pred-top'}, [h('span', {class:'adm-pill adm-pill--' + (g.status === 'drawn' ? 'resolved' : g.status === 'closed' ? 'locked' : g.status), text:label}), h('b', {text:g.title}), g.prize ? h('span', {class:'adm-muted', text:'— ' + g.prize}) : null]),
+      h('p', {class:'adm-muted', style:'margin:0', text:meta.join(' · ')}),
+      g.winner_name ? h('div', {class:'adm-winner'}, ['🏆 Winner: ', nameLink(g.winner, g.winner_name), ' · ' + when(g.drawn)]) : null,
+      h('div', {class:'adm-row'}, tools), info, entriesBox
+    ]);
+  }
+
+  /* ---------- daily reward ---------- */
+  function renderDaily(body){
+    loading(body, 'the daily reward', function(){ return api('GET', '/admin/daily').then(function(r){
+      var rule = r.rule, base = h('input', {type:'text', inputmode:'numeric', value:rule.base}), step = h('input', {type:'text', inputmode:'numeric', value:rule.step}), max = h('input', {type:'text', inputmode:'numeric', value:rule.max});
+      var prev = h('p', {class:'adm-preview-line'}), msg = h('p', {class:'adm-hint'});
+      var upd = function(){
+        var b = num(base.value), st = num(step.value), m = num(max.value);
+        if(!(b > 0) || !(st >= 0) || !(m >= 0)){ prev.textContent = 'Use whole numbers (max 0 = no limit).'; return; }
+        var seq = [1, 2, 3, 7, 14, 30].map(function(d){ var a = b + st * (d - 1); return 'day ' + d + ': ' + fmt(m ? Math.min(m, a) : a); });
+        var capDay = m && st ? Math.ceil((m - b) / st) + 1 : 0;
+        prev.textContent = seq.join(' · ') + (capDay > 1 ? ' — reaches the max on day ' + capDay : '');
+      };
+      [base, step, max].forEach(function(i){ i.addEventListener('input', upd); }); upd();
+      var byDay = {}; r.series.forEach(function(d){ byDay[d.day] = d.claims; });
+      var days = last30(byDay), todayRow = r.series.filter(function(d){ return d.day === r.today; })[0] || {claims:0, points:0};
+      body.appendChild(h('div', {class:'adm-card'}, [
+        h('div', {class:'adm-label', text:'Reward'}),
+        h('div', {class:'adm-grid3'}, [field('Day 1 points', base), field('Extra per day in a row', step), field('Max per day (0 = no max)', max)]),
+        prev,
+        h('div', {class:'adm-row'}, [
+          h('button', {type:'button', class:'adm-btn', text:'Save', onclick:function(){
+            api('POST', '/admin/daily/save', {base:num(base.value), step:num(step.value), max:num(max.value)}).then(function(){ note(msg, 'Saved. The site uses the new values straight away.', 'ok'); })
+              .catch(function(){ note(msg, 'Check the numbers (the max can’t be lower than day 1).', 'err'); });
+          }}),
+          h('button', {type:'button', class:'adm-btn adm-btn--ghost', text:'Back to defaults (' + r.defaults.base + ' / +' + r.defaults.step + ' / max ' + r.defaults.max + ')', onclick:function(){
+            api('POST', '/admin/daily/save', {reset:true}).then(function(){ render(); });
+          }})
+        ]),
+        msg
+      ]));
+      body.appendChild(h('div', {class:'adm-card'}, [
+        h('div', {class:'adm-label', text:'Claims per day (last 30 days)'}),
+        h('div', {class:'adm-stats'}, [
+          stat('Claims today', fmt(todayRow.claims)), stat('Points today', fmt(todayRow.points)),
+          stat('Claims, 30 days', fmt(sum(r.series, 'claims')), fmt(sum(r.series, 'points')) + ' points'),
+          stat('Players ever', fmt(r.totals.players)), stat('Points given ever', fmt(r.totals.points))
+        ]),
+        chart30(days, 'claims')
+      ]));
+      body.appendChild(h('div', {class:'adm-grid2'}, [
+        h('div', {class:'adm-card'}, [h('div', {class:'adm-label', text:'Current streaks'}), table(['Player', 'Streak', 'Last claim'], r.streaks.map(function(x){ return [nameLink(x.user, x.name), '🔥 ' + x.streak, x.last_day === r.today ? 'today' : 'yesterday']; }), 'No streaks yet.')]),
+        h('div', {class:'adm-card'}, [h('div', {class:'adm-label', text:'Best streaks ever'}), table(['Player', 'Best', 'Points won'], r.best.map(function(x){ return [nameLink(x.user, x.name), fmt(x.best) + ' days', fmt(x.total)]; }), 'No claims yet.')])
+      ]));
+    }); });
+  }
+
+  /* ---------- games: settings and stats ---------- */
+  var GAME_NAMES = {coinflip:'Coinflip', dice:'Dice', plinko:'Plinko', mines:'Mines', blackjack:'Blackjack', crash:'Crash', prediction:'Predictions'};
+  function renderGames(body){
+    loading(body, 'the games', function(){ return api('GET', '/admin/games').then(function(r){
+      var L = r.limits, min = h('input', {type:'text', inputmode:'numeric', value:L.min}), max = h('input', {type:'text', inputmode:'numeric', value:L.max});
+      var off = {}; (L.disabled || []).forEach(function(g){ off[g] = true; });
+      var msg = h('p', {class:'adm-hint'});
+      var toggles = r.games.map(function(g){
+        return h('label', {class:'adm-toggle'}, [h('input', {type:'checkbox', checked:!off[g], onchange:function(e){ off[g] = !e.target.checked; }}), h('span', {text:GAME_NAMES[g] || g})]);
+      });
+      body.appendChild(h('div', {class:'adm-card'}, [
+        h('div', {class:'adm-label', text:'Settings'}),
+        h('div', {class:'adm-grid2'}, [field('Min bet', min), field('Max bet', max)]),
+        h('span', {class:'adm-label', style:'margin-top:12px', text:'Games on the site'}),
+        h('div', {class:'adm-toggles'}, toggles),
+        h('div', {class:'adm-row', style:'margin-top:12px'}, [h('button', {type:'button', class:'adm-btn', text:'Save', onclick:function(){
+          api('POST', '/admin/games/save', {min:num(min.value), max:num(max.value), disabled:r.games.filter(function(g){ return off[g]; })})
+            .then(function(){ note(msg, 'Saved. Turned-off games disappear from the Games page; games already running can still finish.', 'ok'); })
+            .catch(function(){ note(msg, 'Check the numbers (max must be at least the min).', 'err'); });
+        }})]),
+        msg,
+        r.problems ? h('p', {class:'adm-err', text:'⚠ ' + r.problems + ' bet(s) had a payout problem with StreamElements. Check those players in the Players tab.'}) : null
+      ]));
+      var byDay = {}; r.daily.forEach(function(d){ byDay[d.day] = d.wagered; });
+      var w30 = sum(r.daily, 'wagered'), p30 = sum(r.daily, 'paid');
+      body.appendChild(h('div', {class:'adm-card'}, [
+        h('div', {class:'adm-label', text:'Points bet per day (last 30 days)'}),
+        h('div', {class:'adm-stats'}, [
+          stat('Bets, 30 days', fmt(sum(r.daily, 'bets'))), stat('Points bet', fmt(w30)), stat('Points paid out', fmt(p30)),
+          stat('Players’ result', (p30 - w30 >= 0 ? '+' : '') + fmt(p30 - w30), w30 ? 'return ' + (p30 / w30 * 100).toFixed(1) + '%' : '', p30 - w30 >= 0 ? 'is-up' : 'is-down')
+        ]),
+        chart30(last30(byDay), 'points bet')
+      ]));
+      body.appendChild(h('div', {class:'adm-card'}, [
+        h('div', {class:'adm-label', text:'By game'}),
+        table(['Game', 'Bets (7d)', 'Bet (7d)', 'Paid (7d)', 'Return (7d)', 'Bet (30d)'], r.by30.map(function(g30){
+          var g7 = r.by7.filter(function(x){ return x.game === g30.game; })[0] || {bets:0, wagered:0, paid:0};
+          return [GAME_NAMES[g30.game] || g30.game, fmt(g7.bets), fmt(g7.wagered), fmt(g7.paid), g7.wagered ? (g7.paid / g7.wagered * 100).toFixed(1) + '%' : '—', fmt(g30.wagered)];
+        }), 'No bets yet.')
+      ]));
+      body.appendChild(h('div', {class:'adm-grid2'}, [
+        h('div', {class:'adm-card'}, [h('div', {class:'adm-label', text:'Biggest wins (7 days)'}), table(['Player', 'Game', 'Bet', 'Won'], r.wins.map(function(x){ return [nameLink(x.user, x.name), GAME_NAMES[x.game] || x.game, fmt(x.bet), '+' + fmt(x.payout - x.bet)]; }), 'No wins yet.')]),
+        h('div', {class:'adm-card'}, [h('div', {class:'adm-label', text:'Top players (7 days)'}), table(['Player', 'Bets', 'Bet', 'Result'], r.players.map(function(x){ var n = x.paid - x.wagered; return [nameLink(x.user, x.name), fmt(x.bets), fmt(x.wagered), (n >= 0 ? '+' : '') + fmt(n)]; }), 'No players yet.')])
+      ]));
+    }); });
+  }
+
+  /* ---------- players ---------- */
+  function renderPlayers(body){
+    var q = h('input', {type:'text', placeholder:'Search a Twitch name…', value:state.playerQ || ''});
+    var results = h('div', {class:'adm-plist'}), detail = h('div');
+    var search = function(){
+      state.playerQ = q.value.trim();
+      results.innerHTML = '';
+      api('GET', '/admin/players' + (state.playerQ ? '?q=' + encodeURIComponent(state.playerQ) : '')).then(function(r){
+        if(!r.players.length) results.appendChild(h('p', {class:'adm-muted', text:'No players found. Only players who played, claimed the daily reward or were banned show up.'}));
+        r.players.forEach(function(p){
+          results.appendChild(h('button', {type:'button', class:'adm-pitem' + (state.player === p.user ? ' is-on' : ''), onclick:function(){ state.player = p.user; render(); }}, [
+            h('b', {text:p.name || p.user}), p.banned ? h('span', {class:'adm-pill adm-pill--cancelled', text:'Banned'}) : null, h('small', {text:p.last ? 'active ' + ago(p.last) : 'daily reward only'})
+          ]));
+        });
+      }).catch(function(){ results.appendChild(h('p', {class:'adm-err', text:'Could not search.'})); });
+    };
+    q.addEventListener('keydown', function(e){ if(e.key === 'Enter') search(); });
+    body.appendChild(h('div', {class:'adm-players'}, [
+      h('div', {class:'adm-card'}, [
+        h('div', {class:'adm-label', text:state.playerQ ? 'Search' : 'Recently active'}),
+        h('div', {class:'adm-row'}, [q, h('button', {type:'button', class:'adm-btn', text:'Search', onclick:search})]),
+        results
+      ]),
+      detail
+    ]));
+    search();
+    if(state.player) playerDetail(detail, state.player);
+    else detail.appendChild(h('div', {class:'adm-card adm-muted', text:'Pick a player to see their points, history and streak, give or take points, or ban them from the games.'}));
+  }
+  function playerDetail(box, login){
+    loading(box, login, function(){ return api('GET', '/admin/player?login=' + encodeURIComponent(login)).then(function(p){
+      var t = p.totals || {}, net = (t.paid || 0) - (t.wagered || 0);
+      var amount = h('input', {type:'text', inputmode:'numeric', placeholder:'Amount, e.g. 500'}), reason = h('input', {type:'text', placeholder:'Reason (optional), e.g. giveaway prize'});
+      var msg = h('p', {class:'adm-hint'}), banReason = h('input', {type:'text', placeholder:'Reason (optional)'});
+      var move = function(sign){
+        var n = num(amount.value);
+        if(!(n > 0)) return note(msg, 'Write an amount.', 'err');
+        if(!confirm((sign > 0 ? 'Give ' : 'Take ') + fmt(n) + ' points ' + (sign > 0 ? 'to ' : 'from ') + p.name + '?')) return;
+        api('POST', '/admin/player/points', {login:login, amount:sign * n, reason:reason.value}).then(function(r){ note(msg, 'Done. New balance: ' + fmt(r.balance) + '.', 'ok'); amount.value = ''; reason.value = ''; })
+          .catch(function(e){ note(msg, e.code === 'not_enough_points' ? p.name + ' doesn’t have that many points.' : 'Failed (' + (e.code || 'error') + ').', 'err'); });
+      };
+      box.appendChild(h('div', {class:'adm-card'}, [
+        h('div', {class:'adm-pred-top'}, [h('b', {class:'adm-pname', text:p.name}), h('span', {class:'adm-muted', text:'twitch.tv/' + p.login}), p.banned ? h('span', {class:'adm-pill adm-pill--cancelled', text:'Banned'}) : null]),
+        h('div', {class:'adm-stats'}, [
+          stat('Points now', p.points == null ? '?' : fmt(p.points)), stat('Bets', fmt(t.bets)), stat('Points bet', fmt(t.wagered)),
+          stat('Result', (net >= 0 ? '+' : '') + fmt(net), null, net >= 0 ? 'is-up' : 'is-down'),
+          stat('Daily streak', p.daily ? '🔥 ' + p.daily.streak : '—', p.daily ? 'best ' + p.daily.best + ' · ' + fmt(p.daily.total) + ' points won' : 'never claimed')
+        ]),
+        h('span', {class:'adm-label', text:'Give or take points'}),
+        h('div', {class:'adm-row'}, [amount, reason, h('button', {type:'button', class:'adm-btn', text:'Give', onclick:function(){ move(1); }}), h('button', {type:'button', class:'adm-btn adm-btn--danger', text:'Take', onclick:function(){ move(-1); }})]),
+        msg,
+        h('span', {class:'adm-label', style:'margin-top:14px', text:'Games access'}),
+        p.banned
+          ? h('div', {class:'adm-row'}, [h('span', {class:'adm-muted', text:'Banned ' + when(p.banned.ts) + ' by ' + p.banned.by + (p.banned.reason ? ' — ' + p.banned.reason : '')}),
+              h('button', {type:'button', class:'adm-btn adm-btn--ghost', text:'Unban', onclick:function(){ api('POST', '/admin/player/unban', {login:login}).then(function(){ render(); }); }})])
+          : h('div', {class:'adm-row'}, [banReason, h('button', {type:'button', class:'adm-btn adm-btn--danger', text:'Ban from games', onclick:function(){
+              if(!confirm('Ban ' + p.name + '? They can’t play, bet on predictions, claim the daily reward or enter giveaways.')) return;
+              api('POST', '/admin/player/ban', {login:login, reason:banReason.value}).then(function(){ render(); });
+            }})])
+      ]));
+      box.appendChild(h('div', {class:'adm-card'}, [h('div', {class:'adm-label', text:'Last 30 bets'}),
+        table(['When', 'Game', 'Bet', 'Paid', 'Result'], p.history.map(function(b){
+          var res = b.status === 'active' ? 'playing' : b.status !== 'ok' ? '⚠ ' + b.status : (b.payout - b.bet >= 0 ? '+' : '') + fmt(b.payout - b.bet);
+          return [when(b.ts), GAME_NAMES[b.game] || b.game, fmt(b.bet), fmt(b.payout), res];
+        }), 'No bets yet.')]));
+    }); });
+  }
+
+  /* ---------- site: banner, theme, socials ---------- */
+  var STYLE_NAMES = {gold:'Gold', red:'Red', purple:'Purple', green:'Green'};
+  var NETS = {twitch:'Twitch', youtube:'YouTube', instagram:'Instagram', discord:'Discord', tiktok:'TikTok', x:'X (Twitter)', telegram:'Telegram', kick:'Kick'};
+  function renderSite(body){
+    loading(body, 'the site settings', function(){ return api('GET', '/admin/site').then(function(r){
+      var b = clone(r.banner), msg = h('p', {class:'adm-hint'});
+      var prev = h('div', {class:'adm-banner-prev'});
+      var paint = function(){
+        prev.innerHTML = '';
+        if(!b.text){ prev.appendChild(h('span', {class:'adm-muted', text:'Write a message to see the banner.'})); return; }
+        prev.appendChild(h('div', {class:'site-banner site-banner--' + (b.style || 'gold')}, [h('span', {class:'site-banner-txt', text:b.text}), b.link ? h('span', {class:'site-banner-link', text:(b.linkText || 'Open') + ' →'}) : null]));
+      };
+      var inp = function(k, ph){ return h('input', {type:'text', value:b[k] || '', placeholder:ph, oninput:function(e){ b[k] = e.target.value; paint(); }}); };
+      var styles = h('div', {class:'adm-row'}, r.styles.map(function(st){
+        return h('label', {class:'adm-swatch adm-swatch--' + st}, [h('input', {type:'radio', name:'bstyle', checked:b.style === st, onchange:function(){ b.style = st; paint(); }}), h('span', {text:STYLE_NAMES[st] || st})]);
+      }));
+      paint();
+      body.appendChild(h('div', {class:'adm-card'}, [
+        h('div', {class:'adm-label', text:'Announcement banner'}),
+        h('label', {class:'adm-toggle adm-toggle--big'}, [h('input', {type:'checkbox', checked:b.on, onchange:function(e){ b.on = e.target.checked; }}), h('span', {text:'Show the banner on every page'})]),
+        field('Message', inp('text', 'e.g. 🔴 Stream tonight at 21h — bonus hunt with 50 bonuses!')),
+        h('div', {class:'adm-grid2'}, [field('Link (optional)', inp('link', 'https://… or /offers/')), field('Button text', inp('linkText', 'e.g. Watch'))]),
+        h('span', {class:'adm-label', style:'margin-top:12px', text:'Colour'}), styles,
+        h('span', {class:'adm-label', style:'margin-top:12px', text:'Preview'}), prev,
+        h('div', {class:'adm-row', style:'margin-top:12px'}, [h('button', {type:'button', class:'adm-btn', text:'Save banner', onclick:function(){
+          api('POST', '/admin/site/banner', b).then(function(){ note(msg, b.on ? 'Saved. The banner shows up on the site within a minute.' : 'Saved. The banner is hidden.', 'ok'); })
+            .catch(function(e){ note(msg, (e.data && e.data.detail) || 'Could not save.', 'err'); });
+        }})]),
+        msg
+      ]));
+      var theme = r.theme, tmsg = h('p', {class:'adm-hint'});
+      body.appendChild(h('div', {class:'adm-card'}, [
+        h('div', {class:'adm-label', text:'Theme'}),
+        h('div', {class:'adm-radios'}, [['auto', 'Automatic — Christmas from 1 December to 6 January'], ['xmas', 'Always Christmas'], ['normal', 'Always normal']].map(function(t){
+          return h('label', {class:'adm-toggle'}, [h('input', {type:'radio', name:'theme', checked:theme === t[0], onchange:function(){ theme = t[0]; }}), h('span', {text:t[1]})]);
+        })),
+        h('div', {class:'adm-row', style:'margin-top:12px'}, [h('button', {type:'button', class:'adm-btn', text:'Save theme', onclick:function(){
+          api('POST', '/admin/site/theme', {theme:theme}).then(function(){ note(tmsg, 'Saved. Visitors see it on their next page load.', 'ok'); }).catch(function(){ note(tmsg, 'Could not save.', 'err'); });
+        }})]),
+        tmsg
+      ]));
+      var socialsBox = h('div', {class:'adm-card'}, [h('div', {class:'adm-label', text:'Social links (Home and Community page)'})]);
+      body.appendChild(socialsBox);
+      loading(socialsBox, 'the social links', function(){ return api('GET', '/admin/socials').then(function(sr){ socialsEditor(socialsBox, sr); }); });
+    }); });
+  }
+  var DEFAULT_SOCIALS = [
+    {network:'twitch', url:'https://www.twitch.tv/oscolderst', handle:'twitch.tv/oscolderst', desc:'Live slots and bonus hunt streams.', on:true},
+    {network:'youtube', url:'https://www.youtube.com/@oscolderstclips', handle:'@oscolderstclips', desc:'Clips and stream highlights.', on:true},
+    {network:'instagram', url:'https://www.instagram.com/oscolderst.clipes/', handle:'@oscolderst.clipes', desc:'The best clips and moments from the stream.', on:true},
+    {network:'discord', url:'https://discord.gg/PJyxGuTXU', handle:'discord.gg/PJyxGuTXU', desc:'Join the server and chat with the community.', on:true}
+  ];
+  function socialsEditor(box, sr){
+    var list = (sr.data && sr.data.socials && sr.data.socials.length) ? sr.data.socials : clone(DEFAULT_SOCIALS), sha = sr.sha;
+    var rows = h('div', {class:'adm-rows'}), msg = h('p', {class:'adm-hint'});
+    var draw = function(){
+      rows.innerHTML = '';
+      list.forEach(function(x, i){
+        var sel = h('select', {onchange:function(e){ x.network = e.target.value; }}, Object.keys(NETS).map(function(k){ var o = h('option', {value:k, text:NETS[k]}); if(k === x.network) o.selected = true; return o; }));
+        var t = function(k, ph){ return h('input', {type:'text', value:x[k] || '', placeholder:ph, oninput:function(e){ x[k] = e.target.value; }}); };
+        rows.appendChild(h('div', {class:'adm-social'}, [
+          h('div', {class:'adm-row'}, [
+            h('label', {class:'adm-check'}, [h('input', {type:'checkbox', checked:x.on !== false, onchange:function(e){ x.on = e.target.checked; }}), 'Show']),
+            sel,
+            h('button', {type:'button', class:'adm-x', text:'↑', disabled:i === 0, onclick:function(){ list.splice(i - 1, 0, list.splice(i, 1)[0]); draw(); }}),
+            h('button', {type:'button', class:'adm-x', text:'↓', disabled:i === list.length - 1, onclick:function(){ list.splice(i + 1, 0, list.splice(i, 1)[0]); draw(); }}),
+            h('button', {type:'button', class:'adm-x', text:'×', title:'Remove', onclick:function(){ list.splice(i, 1); draw(); }})
+          ]),
+          h('div', {class:'adm-grid3'}, [t('url', 'https://…'), t('handle', '@handle'), t('desc', 'Short description (Community page)')])
+        ]));
+      });
+    };
+    draw();
+    box.appendChild(rows);
+    box.appendChild(h('div', {class:'adm-row', style:'margin-top:12px'}, [
+      h('button', {type:'button', class:'adm-btn adm-btn--ghost', text:'+ Add a network', onclick:function(){ list.push({network:'tiktok', url:'', handle:'', desc:'', on:true}); draw(); }}),
+      h('button', {type:'button', class:'adm-btn', text:'Save social links', onclick:function(){
+        note(msg, 'Saving…');
+        api('POST', '/admin/socials/save', {socials:list, sha:sha}).then(function(r){ sha = r.sha; note(msg, 'Saved. The site updates in a minute or two.', 'ok'); })
+          .catch(function(e){ note(msg, e.code === 'conflict' ? 'Someone else changed them meanwhile: reload the page.' : (e.data && e.data.detail) || 'Could not save (' + (e.code || 'error') + ').', 'err'); });
+      }})
+    ]));
+    box.appendChild(msg);
+  }
+
+  /* ---------- log ---------- */
+  var LOG_NAMES = {'offers.save':'Saved offers', 'offers.image':'Uploaded image', 'prediction.create':'Opened prediction', 'prediction.lock':'Locked prediction', 'prediction.resolve':'Resolved prediction',
+    'prediction.cancel':'Cancelled prediction', 'giveaway.create':'Started giveaway', 'giveaway.close':'Closed giveaway', 'giveaway.draw':'Drew winner', 'giveaway.redraw':'Re-drew winner', 'giveaway.cancel':'Cancelled giveaway',
+    'daily.save':'Changed daily reward', 'daily.reset':'Reset daily reward', 'games.save':'Changed games', 'player.points':'Moved points', 'player.ban':'Banned player', 'player.unban':'Unbanned player',
+    'banner.on':'Banner on', 'banner.off':'Banner off', 'theme':'Changed theme', 'socials.save':'Saved social links'};
+  function renderLog(body){
+    loading(body, 'the log', function(){ return api('GET', '/admin/log').then(function(r){
+      body.appendChild(h('div', {class:'adm-card'}, [h('div', {class:'adm-label', text:'Last 200 changes'}),
+        table(['When', 'Admin', 'What', 'Details'], r.log.map(function(l){ return [when(l.ts), l.admin, LOG_NAMES[l.action] || l.action, l.detail]; }), 'Nothing changed yet.')]));
+    }); });
   }
 
   /* ---------- start ---------- */

@@ -358,14 +358,19 @@
     document.head.appendChild(cf);
   }
 
-  /* ---------- seasonal theme: Christmas from 1 December to 6 January (visitor's own date) ----------
-     Test any day with ?theme=xmas, or turn it off with ?theme=normal. */
-  (function(){
-    var now = new Date(), m = now.getMonth(), d = now.getDate();
-    var on = m === 11 || (m === 0 && d <= 6);
+  /* ---------- site settings from the admin panel: theme and announcement banner ----------
+     Kept in localStorage so the theme is right straight away; refreshed from the Worker at most once a minute.
+     Theme "auto" = Christmas from 1 December to 6 January (visitor's own date). Test with ?theme=xmas / ?theme=normal. */
+  var SITE_API = 'https://oscolderst-games.oscolderst.workers.dev/site';
+  var site = ubRead('oscolderst_site', true) || {};
+  var themeLoaded = false;
+  function applyTheme(){
+    var mode = site.theme || 'auto', now = new Date(), m = now.getMonth(), d = now.getDate();
+    var on = mode === 'xmas' || (mode === 'auto' && (m === 11 || (m === 0 && d <= 6)));
     var force = (location.search.match(/[?&]theme=(xmas|normal)\b/) || [])[1];
     if(force) on = force === 'xmas';
-    if(!on) return;
+    if(!on || themeLoaded) return;
+    themeLoaded = true;
     var v = '20261211a';
     var css = document.createElement('link');
     css.rel = 'stylesheet';
@@ -374,7 +379,42 @@
     var js = document.createElement('script');
     js.src = '/assets/xmas.js?v=' + v;
     document.head.appendChild(js);
-  })();
+  }
+  function bannerClosed(id){ try{ return localStorage.getItem('oscolderst_banner_closed') === id; }catch(e){ return false; } }
+  function showBanner(){
+    var old = document.querySelector('.site-banner'); if(old) old.remove();
+    var b = site.banner, main = document.querySelector('main');
+    if(!b || !b.text || !main || bannerClosed(b.id)) return;
+    var el = document.createElement('div');
+    el.className = 'site-banner site-banner--' + (/^(gold|red|purple|green)$/.test(b.style) ? b.style : 'gold');
+    el.setAttribute('role', 'status');
+    var t = document.createElement('span'); t.className = 'site-banner-txt'; t.textContent = b.text; el.appendChild(t);
+    if(b.link && /^(https:\/\/|\/)/.test(b.link)){
+      var a = document.createElement('a'); a.className = 'site-banner-link'; a.href = b.link; a.textContent = (b.linkText || 'Open') + ' →';
+      if(/^https:/.test(b.link)){ a.target = '_blank'; a.rel = 'noopener'; }
+      el.appendChild(a);
+    }
+    var x = document.createElement('button'); x.type = 'button'; x.className = 'site-banner-x'; x.setAttribute('aria-label', 'Close'); x.innerHTML = '&times;';
+    x.addEventListener('click', function(){ try{ localStorage.setItem('oscolderst_banner_closed', b.id); }catch(e){} el.remove(); });
+    el.appendChild(x);
+    main.insertBefore(el, main.firstChild);
+  }
+  function loadSite(){
+    if(site.at && Date.now() - site.at < 60000) return;
+    fetch(SITE_API).then(function(r){ return r.ok ? r.json() : null; }).then(function(d){
+      if(!d) return;
+      site = {theme:d.theme, banner:d.banner, giveaway:d.giveaway, at:Date.now()};
+      try{ localStorage.setItem('oscolderst_site', JSON.stringify(site)); }catch(e){}
+      applyTheme();
+      showBanner();
+      window.dispatchEvent(new CustomEvent('oscolderst:site', {detail:site}));
+    }).catch(function(){});
+  }
+  applyTheme();
+  showBanner();
+  loadSite();
+  // other scripts (giveaway) can start the same Twitch login
+  window.OSC_LOGIN = ubLogin;
 
   /* ---------- LIVE badge: shown in the top bar and next to "Stream" in the menu while the stream is on ---------- */
   var LIVE_API = 'https://oscolderst-games.oscolderst.workers.dev/live';

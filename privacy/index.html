@@ -18,8 +18,8 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/png" sizes="32x32" href="/assets/img/favicon-32.png?v=3">
 <link rel="icon" type="image/png" sizes="64x64" href="/assets/img/favicon-64.png?v=3">
-<link rel="stylesheet" href="/assets/site.css?v=20261211g">
-<link rel="stylesheet" href="/assets/sidebar.css?v=20261211e">
+<link rel="stylesheet" href="/assets/site.css?v=20261211i">
+<link rel="stylesheet" href="/assets/sidebar.css?v=20261211i">
 <link rel="stylesheet" href="/assets/support-chat.css?v=20261210c">
 </head>
 <body class="has-sidebar">
@@ -78,6 +78,7 @@
   <li><strong>Log in with Twitch</strong> &mdash; on the Shop page you can log in with Twitch to see your channel points. Twitch only tells this site your Twitch username; the login key is cancelled straight after reading it. Your username is then looked up in StreamElements to show your points and rank, and is kept in your browser (<code>oscolderst_twitch_user</code>) until you log out. See the <a href="https://www.twitch.tv/p/legal/privacy-notice/" target="_blank" rel="noopener">Twitch privacy notice</a>.</li>
   <li><strong>Support chat (Discord and Cloudflare)</strong> &mdash; logging in to the support chat takes you to Discord, which tells this site your Discord identity. The login key is used once to read it and is not stored. Messages pass through a small service run on Cloudflare Workers, which stores only a link between your Discord ID and your ticket threads, and are kept on Discord. Images in the chat are loaded from Discord&rsquo;s servers. See the <a href="https://discord.com/privacy" target="_blank" rel="noopener">Discord privacy policy</a> and the <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener">Cloudflare privacy policy</a>.</li>
   <li><strong>Games (Twitch, StreamElements and Cloudflare)</strong> &mdash; logging in on the Games page takes you to Twitch, which tells our games service (run on Cloudflare Workers) your Twitch identity; the login key is cancelled straight after. The service reads and changes your channel points through StreamElements and stores the bet records described above in a Cloudflare database. See the <a href="https://streamelements.com/privacy-policy" target="_blank" rel="noopener">StreamElements privacy policy</a> and the <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener">Cloudflare privacy policy</a>.</li>
+  <li><strong>Daily reward and giveaways</strong> &mdash; when you claim the daily reward or enter a giveaway, our service on Cloudflare stores your Twitch username with the day you claimed (to count your streak) or your entry (to draw a winner). The winner&rsquo;s Twitch name is shown on the site for 3 days.</li>
   <li><strong>Offer clicks</strong> &mdash; when you press &ldquo;Claim bonus&rdquo; on an offer, our service on Cloudflare adds one to a daily counter for that offer. Only the offer and the day are stored; nothing about you.</li>
   <li><strong>Visit statistics (Cloudflare Web Analytics)</strong> &mdash; each page sends an anonymous page view to Cloudflare so we can see how many people visit and which pages they open. It uses no cookies, stores nothing in your browser and does not identify you or follow you across sites. See the <a href="https://www.cloudflare.com/web-analytics/" target="_blank" rel="noopener">Cloudflare Web Analytics</a> page and the <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener">Cloudflare privacy policy</a>.</li>
   <li><strong>bonushunt.gg</strong> &mdash; the live bonus hunt widget (Home and Live) loads when the page opens and may set its own cookies. See the privacy information on <a href="https://bonushunt.gg/" target="_blank" rel="noopener">bonushunt.gg</a>.</li>
@@ -105,7 +106,7 @@
 </footer>
 
 <script src="/assets/age-gate.js?v=20261126"></script>
-<script src="/assets/sidebar.js?v=20261211f"></script>
+<script src="/assets/sidebar.js?v=20261211i"></script>
 <script src="/assets/support-chat.js?v=20261210s"></script>
 
 </body>

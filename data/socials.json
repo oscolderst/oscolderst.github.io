@@ -1,0 +1,32 @@
+{
+  "socials": [
+    {
+      "network": "twitch",
+      "url": "https://www.twitch.tv/oscolderst",
+      "handle": "twitch.tv/oscolderst",
+      "desc": "Live slots and bonus hunt streams.",
+      "on": true
+    },
+    {
+      "network": "youtube",
+      "url": "https://www.youtube.com/@oscolderstclips",
+      "handle": "@oscolderstclips",
+      "desc": "Clips and stream highlights.",
+      "on": true
+    },
+    {
+      "network": "instagram",
+      "url": "https://www.instagram.com/oscolderst.clipes/",
+      "handle": "@oscolderst.clipes",
+      "desc": "The best clips and moments from the stream.",
+      "on": true
+    },
+    {
+      "network": "discord",
+      "url": "https://discord.gg/PJyxGuTXU",
+      "handle": "discord.gg/PJyxGuTXU",
+      "desc": "Join the server and chat with the community.",
+      "on": true
+    }
+  ]
+}

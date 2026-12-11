@@ -54,6 +54,8 @@ export default {
 
     try {
       await setup(env);
+      await setupExtras(env);
+      applyGameSettings(limits, (await loadSettings(env)).games);
 
       /* ---- login with Twitch ---- */
       if (path === '/session' && req.method === 'POST') {
@@ -91,6 +93,9 @@ export default {
       const user = await verify(env, req.headers.get('Authorization'));
       if (!user) return json({ error: 'unauthorized' }, 401);
 
+      const gate = await playerGate(req, env, path, limits, user);
+      if (gate) return json(gate, 403);
+
       const playerExtra = await handlePlayerExtras(req, env, path, json, limits, user);
       if (playerExtra) return playerExtra;
 
@@ -103,7 +108,8 @@ export default {
         ]);
         await setupExtras(env);
         const [mg, bj, cr] = await Promise.all([getMines(env, user.login), getBJ(env, user.login), getCrash(env, user.login)]);
-        return json({ user: { name: user.name, avatar: user.avatar, login: user.login }, balance, limits: { ...limits, wageredToday: wagered }, history: history.results,
+        const banned = !!(await env.DB.prepare('SELECT 1 FROM bans WHERE user = ?').bind(user.login).first());
+        return json({ user: { name: user.name, avatar: user.avatar, login: user.login }, balance, banned, limits: { ...limits, wageredToday: wagered }, history: history.results,
           mines: mg ? minesView(mg, limits) : null, blackjack: bj ? bjView(bj) : null, crash: cr ? crashView(cr, Date.now()) : null });
       }
 
@@ -532,6 +538,8 @@ async function verify(env, header, allowAdmin) {
  *   DAILY_BONUS           text    points given by the daily reward button on day 1 of a streak (default 100)
  *   DAILY_STREAK_STEP     text    extra points for every further day in a row (default 10: 100, 110, 120…)
  *   DAILY_MAX             text    most points the daily reward can reach (default 300, reached on day 21)
+ * Most of these (daily reward, bet limits, games on/off, banner, theme) can also be changed from the admin panel;
+ * the panel's values win over the ones set here.
  * ===================================================================================== */
 const OFFERS_PATH = 'data/offers.json';
 const OFFER_ICONS = ['gift', 'spins', 'ball', 'card', 'layers', 'repeat', 'slot', 'clock', 'calendar', 'users', 'percent', 'star', 'cash'];
@@ -549,7 +557,13 @@ async function setupExtras(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS predictions (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, opt_a TEXT, opt_b TEXT, status TEXT, winner INTEGER, created INTEGER, closed INTEGER)"),
     env.DB.prepare('CREATE TABLE IF NOT EXISTS pred_entries (pred_id INTEGER, user TEXT, name TEXT, option INTEGER, amount INTEGER, payout INTEGER DEFAULT 0, paid INTEGER DEFAULT 0, ts INTEGER, PRIMARY KEY (pred_id, user))'),
     env.DB.prepare('CREATE TABLE IF NOT EXISTS crash (user TEXT PRIMARY KEY, bet_id INTEGER, bet INTEGER, crash REAL, start INTEGER, auto REAL)'),
-    env.DB.prepare('CREATE TABLE IF NOT EXISTS daily (user TEXT PRIMARY KEY, name TEXT, last_day TEXT, streak INTEGER, best INTEGER, total INTEGER, claims INTEGER)')
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS daily (user TEXT PRIMARY KEY, name TEXT, last_day TEXT, streak INTEGER, best INTEGER, total INTEGER, claims INTEGER)'),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS daily_log (day TEXT, user TEXT, amount INTEGER, streak INTEGER, ts INTEGER, PRIMARY KEY (day, user))'),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT, ts INTEGER, by TEXT)'),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS bans (user TEXT PRIMARY KEY, reason TEXT, ts INTEGER, by TEXT)'),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS giveaways (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, prize TEXT, status TEXT, winner TEXT, winner_name TEXT, created INTEGER, ends INTEGER, closed INTEGER, drawn INTEGER)"),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS giveaway_entries (gid INTEGER, user TEXT, name TEXT, ts INTEGER, PRIMARY KEY (gid, user))'),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS admin_log (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, admin TEXT, action TEXT, detail TEXT)')
   ]);
   extrasReady = true;
 }
@@ -587,6 +601,20 @@ async function handleExtras(req, env, path, json, limits) {
     if (!/^[a-z0-9-]{1,40}$/.test(offer)) return json({ error: 'bad_request' }, 400);
     await env.DB.prepare('INSERT INTO clicks (day, offer, n) VALUES (?, ?, 1) ON CONFLICT(day, offer) DO UPDATE SET n = n + 1').bind(today(), offer).run();
     return json({ ok: true });
+  }
+
+  /* ---- site settings for every page: announcement banner and theme ---- */
+  if (path === '/site' && req.method === 'GET') {
+    const st = await loadSettings(env), b = st.banner;
+    const g = await currentGiveaway(env, null);
+    return json({ banner: b && b.on && b.text ? { id: b.id, text: b.text, link: b.link || '', linkText: b.linkText || '', style: b.style || 'gold' } : null,
+                  theme: st.theme || 'auto', giveaway: g && g.status === 'open' ? { id: g.id, title: g.title } : null });
+  }
+
+  /* ---- giveaway: the current one (and whether I entered, when logged in) ---- */
+  if (path === '/giveaway' && req.method === 'GET') {
+    const user = await verify(env, req.headers.get('Authorization'));
+    return json({ giveaway: await currentGiveaway(env, user) });
   }
 
   /* ---- predictions: the current one, with pools (and my entry when logged in) ---- */
@@ -629,6 +657,7 @@ async function handleExtras(req, env, path, json, limits) {
       const r = await gh(env, 'PUT', OFFERS_PATH, { message: 'Update offers (admin: ' + admin.name + ')', content: b64encode(content), sha: body.sha });
       if (r.status === 409 || r.status === 422) return json({ error: 'conflict' }, 409);
       if (!r.ok) return json({ error: 'github', status: r.status }, 502);
+      await logAdmin(env, admin, 'offers.save', clean.offers.length + ' offers: ' + clean.offers.map(o => o.name).join(', '));
       return json({ ok: true, sha: (await r.json()).content.sha });
     }
     if (path === '/admin/image' && req.method === 'POST') {
@@ -641,15 +670,25 @@ async function handleExtras(req, env, path, json, limits) {
       const file = 'assets/img/offers/' + slug + '-' + Date.now().toString(36) + '.' + ext;
       const r = await gh(env, 'PUT', file, { message: 'Add offer image ' + slug + ' (admin: ' + admin.name + ')', content: data });
       if (!r.ok) return json({ error: 'github', status: r.status }, 502);
+      await logAdmin(env, admin, 'offers.image', '/' + file);
       return json({ path: '/' + file });
     }
     if (path === '/admin/clicks' && req.method === 'GET') {
       const since = new Date(Date.now() - 29 * 864e5).toISOString().slice(0, 10), week = new Date(Date.now() - 6 * 864e5).toISOString().slice(0, 10);
+      const offer = new URL(req.url).searchParams.get('offer') || '';
       const rows = (await env.DB.prepare('SELECT offer, SUM(n) AS total, SUM(CASE WHEN day >= ? THEN n ELSE 0 END) AS d30, SUM(CASE WHEN day >= ? THEN n ELSE 0 END) AS d7, SUM(CASE WHEN day = ? THEN n ELSE 0 END) AS d1 FROM clicks GROUP BY offer ORDER BY d30 DESC')
         .bind(since, week, today()).all()).results;
-      const daily = (await env.DB.prepare('SELECT day, SUM(n) AS n FROM clicks WHERE day >= ? GROUP BY day ORDER BY day').bind(since).all()).results;
-      return json({ offers: rows, daily });
+      const daily = offer
+        ? (await env.DB.prepare('SELECT day, SUM(n) AS n FROM clicks WHERE day >= ? AND offer = ? GROUP BY day ORDER BY day').bind(since, offer).all()).results
+        : (await env.DB.prepare('SELECT day, SUM(n) AS n FROM clicks WHERE day >= ? GROUP BY day ORDER BY day').bind(since).all()).results;
+      return json({ offers: rows, daily, offer });
     }
+    if (path === '/admin/clicks/export' && req.method === 'GET') {
+      return json({ rows: (await env.DB.prepare('SELECT day, offer, n FROM clicks ORDER BY day DESC, offer LIMIT 50000').all()).results });
+    }
+
+    const extra = await handleAdminExtras(req, env, path, json, limits, admin, body);
+    if (extra) return extra;
     if (path === '/admin/predictions' && req.method === 'GET') {
       const list = (await env.DB.prepare('SELECT * FROM predictions ORDER BY id DESC LIMIT 10').all()).results;
       for (const p of list) {
@@ -665,6 +704,7 @@ async function handleExtras(req, env, path, json, limits) {
       const busy = await env.DB.prepare("SELECT id FROM predictions WHERE status IN ('open', 'locked') LIMIT 1").first();
       if (busy) return json({ error: 'one_at_a_time' }, 409);
       await env.DB.prepare("INSERT INTO predictions (title, opt_a, opt_b, status, created) VALUES (?, ?, ?, 'open', ?)").bind(title, a, b, Date.now()).run();
+      await logAdmin(env, admin, 'prediction.create', title + ' (' + a + ' / ' + b + ')');
       return json({ ok: true });
     }
     const pid = Number(body.id);
@@ -674,6 +714,7 @@ async function handleExtras(req, env, path, json, limits) {
       if (path === '/admin/predictions/lock') {
         if (p.status !== 'open') return json({ error: 'not_open' }, 409);
         await env.DB.prepare("UPDATE predictions SET status = 'locked', closed = ? WHERE id = ?").bind(Date.now(), pid).run();
+        await logAdmin(env, admin, 'prediction.lock', p.title);
         return json({ ok: true });
       }
       if (path === '/admin/predictions/resolve' || path === '/admin/predictions/cancel') {
@@ -681,6 +722,7 @@ async function handleExtras(req, env, path, json, limits) {
         const cancel = path.endsWith('cancel'), winner = Number(body.winner);
         if (!cancel && winner !== 0 && winner !== 1) return json({ error: 'bad_request' }, 400);
         await env.DB.prepare('UPDATE predictions SET status = ?, winner = ?, closed = COALESCE(closed, ?) WHERE id = ?').bind(cancel ? 'cancelled' : 'resolved', cancel ? null : winner, Date.now(), pid).run();
+        await logAdmin(env, admin, cancel ? 'prediction.cancel' : 'prediction.resolve', p.title + (cancel ? ' (refunded)' : ': ' + (winner === 0 ? p.opt_a : p.opt_b) + ' won'));
         return json(await payPrediction(env, pid));
       }
       if (path === '/admin/predictions/payout') return json(await payPrediction(env, pid));
@@ -692,6 +734,12 @@ async function handleExtras(req, env, path, json, limits) {
 
 /* Routes for logged-in players. Returns a Response or null. */
 async function handlePlayerExtras(req, env, path, json, limits, user) {
+  if (path === '/giveaway/enter' && req.method === 'POST') {
+    const g = await currentGiveaway(env, user);
+    if (!g || g.status !== 'open') return json({ error: 'giveaway_closed', giveaway: g }, 409);
+    await env.DB.prepare('INSERT OR IGNORE INTO giveaway_entries (gid, user, name, ts) VALUES (?, ?, ?, ?)').bind(g.id, user.login, user.name, Date.now()).run();
+    return json({ giveaway: await currentGiveaway(env, user) });
+  }
   /* ---- daily reward: once per day (Portugal time), with a streak of days in a row ---- */
   if (path === '/daily' && req.method === 'GET') {
     const row = await env.DB.prepare('SELECT * FROM daily WHERE user = ?').bind(user.login).first();
@@ -722,6 +770,7 @@ async function handlePlayerExtras(req, env, path, json, limits, user) {
         else await env.DB.prepare('DELETE FROM daily WHERE user = ?').bind(user.login).run();
         return json({ error: 'points_error' }, 502);
       }
+      await env.DB.prepare('INSERT OR REPLACE INTO daily_log (day, user, amount, streak, ts) VALUES (?, ?, ?, ?, ?)').bind(day, user.login, amount, streak, Date.now()).run();
       return json({ ...dailyView(env, next), claimed: amount, balance: pay.balance });
     } finally { await unlock(env, user.login); }
   }
@@ -788,10 +837,255 @@ async function handlePlayerExtras(req, env, path, json, limits, user) {
   return null;
 }
 
+/* ---------- settings saved from the admin panel (cached for 10 s per Worker instance) ---------- */
+let SETTINGS = { v: {}, at: 0 };
+async function loadSettings(env, force) {
+  if (!force && Date.now() - SETTINGS.at < 10000) return SETTINGS.v;
+  const v = {};
+  for (const r of (await env.DB.prepare('SELECT k, v FROM settings').all()).results) { try { v[r.k] = JSON.parse(r.v); } catch (e) {} }
+  SETTINGS = { v, at: Date.now() };
+  return v;
+}
+async function saveSetting(env, k, v, admin) {
+  await env.DB.prepare('INSERT INTO settings (k, v, ts, by) VALUES (?, ?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, ts = excluded.ts, by = excluded.by')
+    .bind(k, JSON.stringify(v), Date.now(), admin.name).run();
+  await loadSettings(env, true);
+}
+function logAdmin(env, admin, action, detail) {
+  return env.DB.prepare('INSERT INTO admin_log (ts, admin, action, detail) VALUES (?, ?, ?, ?)')
+    .bind(Date.now(), admin.name, action, String(typeof detail === 'string' ? detail : JSON.stringify(detail)).slice(0, 500)).run();
+}
+const GAME_IDS = ['coinflip', 'dice', 'plinko', 'mines', 'blackjack', 'crash'];
+function applyGameSettings(limits, g) {
+  limits.disabled = [];
+  if (!g) return;
+  if (Number.isInteger(g.min) && g.min > 0) limits.min = g.min;
+  if (Number.isInteger(g.max) && g.max >= limits.min) limits.max = g.max;
+  if (Array.isArray(g.disabled)) limits.disabled = g.disabled.filter(x => GAME_IDS.includes(x));
+}
+/* Blocks banned players and games turned off in the admin panel, before any points move. */
+const GATED = { '/play': 'body', '/blackjack/deal': 'blackjack', '/mines/start': 'mines', '/crash/start': 'crash', '/predictions/bet': null, '/daily/claim': null, '/giveaway/enter': null };
+async function playerGate(req, env, path, limits, user) {
+  if (req.method !== 'POST' || !(path in GATED)) return null;
+  if (await env.DB.prepare('SELECT 1 FROM bans WHERE user = ?').bind(user.login).first()) return { error: 'banned' };
+  let game = GATED[path];
+  if (game === 'body') game = (await req.clone().json().catch(() => ({}))).game;
+  if (game && limits.disabled.includes(game)) return { error: 'game_disabled', game };
+  return null;
+}
+
+/* ---------- giveaways ---------- */
+async function currentGiveaway(env, user) {
+  let g = await env.DB.prepare("SELECT * FROM giveaways WHERE status IN ('open', 'closed') OR (status = 'drawn' AND drawn > ?) ORDER BY id DESC LIMIT 1")
+    .bind(Date.now() - 3 * 864e5).first();
+  if (!g) return null;
+  if (g.status === 'open' && g.ends && Date.now() > g.ends) {          // entries close by themselves at the end time
+    await env.DB.prepare("UPDATE giveaways SET status = 'closed', closed = ? WHERE id = ? AND status = 'open'").bind(g.ends, g.id).run();
+    g.status = 'closed'; g.closed = g.ends;
+  }
+  const n = await env.DB.prepare('SELECT COUNT(*) AS c FROM giveaway_entries WHERE gid = ?').bind(g.id).first();
+  const mine = user ? await env.DB.prepare('SELECT 1 FROM giveaway_entries WHERE gid = ? AND user = ?').bind(g.id, user.login).first() : null;
+  return { id: g.id, title: g.title, prize: g.prize, status: g.status, ends: g.ends, entries: n ? n.c : 0, entered: !!mine,
+           winner: g.status === 'drawn' ? g.winner_name : null, won: !!(user && g.status === 'drawn' && g.winner === user.login) };
+}
+
+/* ---------- admin panel: daily reward, games, players, giveaways, site settings, log ---------- */
+const SOCIALS_PATH = 'data/socials.json';
+const SOCIAL_NETWORKS = ['twitch', 'youtube', 'instagram', 'discord', 'tiktok', 'x', 'telegram', 'kick'];
+const BANNER_STYLES = ['gold', 'red', 'purple', 'green'];
+const LOGIN_RE = /^[a-z0-9_]{2,25}$/;
+const nInt = (v, lo, hi) => { const n = Number(v); return Number.isInteger(n) && n >= lo && n <= hi ? n : null; };
+async function handleAdminExtras(req, env, path, json, limits, admin, body) {
+  const q = new URL(req.url).searchParams;
+
+  /* daily reward */
+  if (path === '/admin/daily' && req.method === 'GET') {
+    const day = lisbonDay(Date.now()), since = shiftDay(day, -29);
+    const [series, streaks, best, totals] = await Promise.all([
+      env.DB.prepare('SELECT day, COUNT(*) AS claims, SUM(amount) AS points FROM daily_log WHERE day >= ? GROUP BY day ORDER BY day').bind(since).all(),
+      env.DB.prepare('SELECT user, name, streak, last_day FROM daily WHERE last_day >= ? ORDER BY streak DESC, last_day DESC LIMIT 10').bind(shiftDay(day, -1)).all(),
+      env.DB.prepare('SELECT user, name, best, total FROM daily ORDER BY best DESC, total DESC LIMIT 10').all(),
+      env.DB.prepare('SELECT COUNT(*) AS players, SUM(total) AS points, SUM(claims) AS claims FROM daily').first()
+    ]);
+    const step = parseInt(env.DAILY_STREAK_STEP, 10);
+    return json({ rule: dailyRule(env), saved: SETTINGS.v.daily || null, defaults: { base: int(env.DAILY_BONUS, 100), step: Number.isFinite(step) && step >= 0 ? step : 10, max: int(env.DAILY_MAX, 300) },
+                  today: day, series: series.results, streaks: streaks.results, best: best.results, totals: totals || {} });
+  }
+  if (path === '/admin/daily/save' && req.method === 'POST') {
+    if (body.reset) { await env.DB.prepare("DELETE FROM settings WHERE k = 'daily'").run(); await loadSettings(env, true); await logAdmin(env, admin, 'daily.reset', 'back to the Worker defaults'); return json({ ok: true, rule: dailyRule(env) }); }
+    const base = nInt(body.base, 1, 100000), step = nInt(body.step, 0, 100000), max = nInt(body.max, 0, 10000000);
+    if (base == null || step == null || max == null || (max && max < base)) return json({ error: 'bad_request' }, 400);
+    await saveSetting(env, 'daily', { base, step, max }, admin);
+    await logAdmin(env, admin, 'daily.save', 'day 1: ' + base + ', +' + step + ' per day, max ' + (max || 'none'));
+    return json({ ok: true, rule: dailyRule(env) });
+  }
+
+  /* games: stats and settings */
+  if (path === '/admin/games' && req.method === 'GET') {
+    const since30 = Date.now() - 30 * 864e5, since7 = Date.now() - 7 * 864e5;
+    const [daily, by7, by30, wins, players, active] = await Promise.all([
+      env.DB.prepare("SELECT date(ts / 1000, 'unixepoch') AS day, COUNT(*) AS bets, SUM(bet) AS wagered, SUM(payout) AS paid, COUNT(DISTINCT user) AS players FROM bets WHERE status = 'ok' AND ts > ? GROUP BY day ORDER BY day").bind(since30).all(),
+      env.DB.prepare("SELECT game, COUNT(*) AS bets, SUM(bet) AS wagered, SUM(payout) AS paid FROM bets WHERE status = 'ok' AND ts > ? GROUP BY game ORDER BY wagered DESC").bind(since7).all(),
+      env.DB.prepare("SELECT game, COUNT(*) AS bets, SUM(bet) AS wagered, SUM(payout) AS paid FROM bets WHERE status = 'ok' AND ts > ? GROUP BY game ORDER BY wagered DESC").bind(since30).all(),
+      env.DB.prepare("SELECT user, name, game, bet, payout, mult, ts FROM bets WHERE status = 'ok' AND ts > ? AND payout > bet ORDER BY (payout - bet) DESC LIMIT 10").bind(since7).all(),
+      env.DB.prepare("SELECT user, name, COUNT(*) AS bets, SUM(bet) AS wagered, SUM(payout) AS paid FROM bets WHERE status = 'ok' AND ts > ? GROUP BY user ORDER BY wagered DESC LIMIT 10").bind(since7).all(),
+      env.DB.prepare("SELECT COUNT(*) AS c FROM bets WHERE status NOT IN ('ok', 'active')").first()
+    ]);
+    return json({ settings: SETTINGS.v.games || null, limits, games: GAME_IDS, defaults: { min: int(env.MIN_BET, 10), max: int(env.MAX_BET, 5000) },
+                  daily: daily.results, by7: by7.results, by30: by30.results, wins: wins.results, players: players.results, problems: active ? active.c : 0 });
+  }
+  if (path === '/admin/games/save' && req.method === 'POST') {
+    const min = nInt(body.min, 1, 10000000), max = nInt(body.max, 1, 10000000);
+    const disabled = Array.isArray(body.disabled) ? body.disabled.filter(x => GAME_IDS.includes(x)) : [];
+    if (min == null || max == null || max < min) return json({ error: 'bad_request' }, 400);
+    await saveSetting(env, 'games', { min, max, disabled }, admin);
+    await logAdmin(env, admin, 'games.save', 'bets ' + min + '–' + max + (disabled.length ? ', off: ' + disabled.join(', ') : ', all games on'));
+    return json({ ok: true });
+  }
+
+  /* players */
+  if (path === '/admin/players' && req.method === 'GET') {
+    const term = String(q.get('q') || '').toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 25);
+    const rows = term
+      ? (await env.DB.prepare("SELECT user, MAX(name) AS name, MAX(ts) AS last FROM (SELECT user, name, ts FROM bets WHERE user LIKE ? UNION ALL SELECT user, name, 0 AS ts FROM daily WHERE user LIKE ? UNION ALL SELECT user, user AS name, ts FROM bans WHERE user LIKE ?) GROUP BY user ORDER BY last DESC LIMIT 25")
+          .bind(term + '%', term + '%', term + '%').all()).results
+      : (await env.DB.prepare('SELECT user, MAX(name) AS name, MAX(ts) AS last, COUNT(*) AS bets FROM bets GROUP BY user ORDER BY last DESC LIMIT 25').all()).results;
+    const bans = (await env.DB.prepare('SELECT user FROM bans').all()).results.map(r => r.user);
+    return json({ players: rows.map(r => ({ ...r, banned: bans.includes(r.user) })), bans: bans.length });
+  }
+  if (path === '/admin/player' && req.method === 'GET') {
+    const login = String(q.get('login') || '').toLowerCase();
+    if (!LOGIN_RE.test(login)) return json({ error: 'bad_request' }, 400);
+    const [points, ban, daily, totals, history, name] = await Promise.all([
+      getPoints(env, login).catch(() => null),
+      env.DB.prepare('SELECT reason, ts, by FROM bans WHERE user = ?').bind(login).first(),
+      env.DB.prepare('SELECT streak, best, total, claims, last_day FROM daily WHERE user = ?').bind(login).first(),
+      env.DB.prepare("SELECT COUNT(*) AS bets, SUM(bet) AS wagered, SUM(payout) AS paid FROM bets WHERE user = ? AND status = 'ok'").bind(login).first(),
+      env.DB.prepare("SELECT game, bet, payout, mult, status, ts FROM bets WHERE user = ? ORDER BY id DESC LIMIT 30").bind(login).all(),
+      env.DB.prepare('SELECT name FROM bets WHERE user = ? UNION SELECT name FROM daily WHERE user = ? LIMIT 1').bind(login, login).first()
+    ]);
+    return json({ login, name: name ? name.name : login, points, banned: ban || null, daily: daily || null, totals: totals || {}, history: history.results });
+  }
+  if (path === '/admin/player/points' && req.method === 'POST') {
+    const login = String(body.login || '').toLowerCase(), amount = nInt(body.amount, -10000000, 10000000), reason = String(body.reason || '').trim().slice(0, 120);
+    if (!LOGIN_RE.test(login) || !amount) return json({ error: 'bad_request' }, 400);
+    if (amount < 0 && (await getPoints(env, login)) < -amount) return json({ error: 'not_enough_points' }, 409);
+    const r = await addPoints(env, login, amount);
+    if (!r.ok) return json({ error: 'points_error' }, 502);
+    await logAdmin(env, admin, 'player.points', (amount > 0 ? '+' : '') + amount + ' to ' + login + (reason ? ' — ' + reason : ''));
+    return json({ ok: true, balance: r.balance });
+  }
+  if ((path === '/admin/player/ban' || path === '/admin/player/unban') && req.method === 'POST') {
+    const login = String(body.login || '').toLowerCase(), reason = String(body.reason || '').trim().slice(0, 120);
+    if (!LOGIN_RE.test(login)) return json({ error: 'bad_request' }, 400);
+    if (path.endsWith('/ban')) await env.DB.prepare('INSERT OR REPLACE INTO bans (user, reason, ts, by) VALUES (?, ?, ?, ?)').bind(login, reason, Date.now(), admin.name).run();
+    else await env.DB.prepare('DELETE FROM bans WHERE user = ?').bind(login).run();
+    await logAdmin(env, admin, path.endsWith('/ban') ? 'player.ban' : 'player.unban', login + (reason ? ' — ' + reason : ''));
+    return json({ ok: true });
+  }
+
+  /* giveaways */
+  if (path === '/admin/giveaways' && req.method === 'GET') {
+    await currentGiveaway(env, null);            // closes one whose end time passed
+    const list = (await env.DB.prepare('SELECT g.*, (SELECT COUNT(*) FROM giveaway_entries e WHERE e.gid = g.id) AS entries FROM giveaways g ORDER BY id DESC LIMIT 15').all()).results;
+    return json({ giveaways: list });
+  }
+  if (path === '/admin/giveaways/entries' && req.method === 'GET') {
+    const id = nInt(q.get('id'), 1, 1e12);
+    return json({ entries: (await env.DB.prepare('SELECT user, name, ts FROM giveaway_entries WHERE gid = ? ORDER BY ts LIMIT 2000').bind(id).all()).results });
+  }
+  if (path === '/admin/giveaways/create' && req.method === 'POST') {
+    const title = String(body.title || '').trim().slice(0, 100), prize = String(body.prize || '').trim().slice(0, 100);
+    const minutes = body.minutes ? nInt(body.minutes, 1, 60 * 24 * 60) : 0;
+    if (!title || minutes == null) return json({ error: 'bad_request' }, 400);
+    if (await env.DB.prepare("SELECT 1 FROM giveaways WHERE status IN ('open', 'closed')").first()) return json({ error: 'one_at_a_time' }, 409);
+    await env.DB.prepare("INSERT INTO giveaways (title, prize, status, created, ends) VALUES (?, ?, 'open', ?, ?)").bind(title, prize, Date.now(), minutes ? Date.now() + minutes * 60000 : null).run();
+    await logAdmin(env, admin, 'giveaway.create', title + (prize ? ' — ' + prize : '') + (minutes ? ' (' + minutes + ' min)' : ''));
+    return json({ ok: true });
+  }
+  if (path.startsWith('/admin/giveaways/') && req.method === 'POST') {
+    const g = await env.DB.prepare('SELECT * FROM giveaways WHERE id = ?').bind(nInt(body.id, 1, 1e12)).first();
+    if (!g) return json({ error: 'not_found' }, 404);
+    if (path === '/admin/giveaways/close') {
+      if (g.status !== 'open') return json({ error: 'not_open' }, 409);
+      await env.DB.prepare("UPDATE giveaways SET status = 'closed', closed = ? WHERE id = ?").bind(Date.now(), g.id).run();
+      await logAdmin(env, admin, 'giveaway.close', g.title);
+      return json({ ok: true });
+    }
+    if (path === '/admin/giveaways/draw') {
+      if (g.status === 'cancelled') return json({ error: 'cancelled' }, 409);
+      // banned players and the previous winner (on a re-draw) can't win
+      const pool = (await env.DB.prepare('SELECT user, name FROM giveaway_entries WHERE gid = ? AND user NOT IN (SELECT user FROM bans) AND user IS NOT ?').bind(g.id, g.winner).all()).results;
+      if (!pool.length) return json({ error: 'no_entries' }, 409);
+      const w = pool[randInt(pool.length)];
+      await env.DB.prepare("UPDATE giveaways SET status = 'drawn', winner = ?, winner_name = ?, drawn = ?, closed = COALESCE(closed, ?) WHERE id = ?").bind(w.user, w.name, Date.now(), Date.now(), g.id).run();
+      await logAdmin(env, admin, g.winner ? 'giveaway.redraw' : 'giveaway.draw', g.title + ': ' + w.name + ' won (' + pool.length + ' in the draw)');
+      return json({ ok: true, winner: w, pool: pool.length });
+    }
+    if (path === '/admin/giveaways/cancel') {
+      await env.DB.prepare("UPDATE giveaways SET status = 'cancelled', closed = COALESCE(closed, ?) WHERE id = ?").bind(Date.now(), g.id).run();
+      await logAdmin(env, admin, 'giveaway.cancel', g.title);
+      return json({ ok: true });
+    }
+  }
+
+  /* site: banner, theme, socials */
+  if (path === '/admin/site' && req.method === 'GET') {
+    return json({ banner: SETTINGS.v.banner || { on: false, text: '', link: '', linkText: '', style: 'gold' }, theme: SETTINGS.v.theme || 'auto', styles: BANNER_STYLES });
+  }
+  if (path === '/admin/site/banner' && req.method === 'POST') {
+    const text = String(body.text || '').trim().slice(0, 160), link = String(body.link || '').trim().slice(0, 300), linkText = String(body.linkText || '').trim().slice(0, 30);
+    const style = BANNER_STYLES.includes(body.style) ? body.style : 'gold', on = !!body.on;
+    if (on && !text) return json({ error: 'bad_request', detail: 'Write the banner text' }, 400);
+    if (link && !/^(https:\/\/|\/)/.test(link)) return json({ error: 'bad_request', detail: 'The link must start with https:// or /' }, 400);
+    await saveSetting(env, 'banner', { on, text, link, linkText, style, id: Date.now().toString(36) }, admin);
+    await logAdmin(env, admin, on ? 'banner.on' : 'banner.off', text);
+    return json({ ok: true });
+  }
+  if (path === '/admin/site/theme' && req.method === 'POST') {
+    const theme = ['auto', 'xmas', 'normal'].includes(body.theme) ? body.theme : null;
+    if (!theme) return json({ error: 'bad_request' }, 400);
+    await saveSetting(env, 'theme', theme, admin);
+    await logAdmin(env, admin, 'theme', theme);
+    return json({ ok: true });
+  }
+  if (path === '/admin/socials' && req.method === 'GET') {
+    const f = await gh(env, 'GET', SOCIALS_PATH);
+    if (f.status === 404) return json({ sha: null, data: { socials: [] } });
+    if (!f.ok) return json({ error: 'github', status: f.status }, 502);
+    const d = await f.json();
+    return json({ sha: d.sha, data: JSON.parse(b64decode(d.content)) });
+  }
+  if (path === '/admin/socials/save' && req.method === 'POST') {
+    const list = Array.isArray(body.socials) ? body.socials.slice(0, 12) : [];
+    const socials = [];
+    for (const x of list) {
+      const network = SOCIAL_NETWORKS.includes(x.network) ? x.network : null, url = String(x.url || '').trim();
+      if (!network) return json({ error: 'invalid', detail: 'Unknown network' }, 400);
+      if (!/^https:\/\/[^\s"'<>]+$/.test(url)) return json({ error: 'invalid', detail: network + ': the link must start with https://' }, 400);
+      socials.push({ network, url, handle: String(x.handle || '').trim().slice(0, 60), desc: String(x.desc || '').trim().slice(0, 140), on: x.on !== false });
+    }
+    const r = await gh(env, 'PUT', SOCIALS_PATH, { message: 'Update socials (admin: ' + admin.name + ')', content: b64encode(JSON.stringify({ socials }, null, 2) + '\n'), ...(body.sha ? { sha: body.sha } : {}) });
+    if (r.status === 409 || r.status === 422) return json({ error: 'conflict' }, 409);
+    if (!r.ok) return json({ error: 'github', status: r.status }, 502);
+    await logAdmin(env, admin, 'socials.save', socials.filter(x => x.on).map(x => x.network).join(', '));
+    return json({ ok: true, sha: (await r.json()).content.sha });
+  }
+
+  /* log */
+  if (path === '/admin/log' && req.method === 'GET') {
+    return json({ log: (await env.DB.prepare('SELECT ts, admin, action, detail FROM admin_log ORDER BY id DESC LIMIT 200').all()).results });
+  }
+  return null;
+}
+
 /* ---------- daily reward helpers ---------- */
 function dailyRule(env) {
   const step = parseInt(env.DAILY_STREAK_STEP, 10);
-  return { base: int(env.DAILY_BONUS, 100), step: Number.isFinite(step) && step >= 0 ? step : 10, max: int(env.DAILY_MAX, 300) };
+  const r = { base: int(env.DAILY_BONUS, 100), step: Number.isFinite(step) && step >= 0 ? step : 10, max: int(env.DAILY_MAX, 300) };
+  const s = SETTINGS.v.daily;                      // values saved in the admin panel win
+  if (s) { if (s.base > 0) r.base = s.base; if (s.step >= 0) r.step = s.step; if (s.max >= 0) r.max = s.max; }
+  return r;
 }
 function dailyAmount(env, streak) {                 // day 1 = base, then +step for every day in a row
   const r = dailyRule(env), a = r.base + r.step * (Math.max(1, streak) - 1);
