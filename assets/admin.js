@@ -96,6 +96,7 @@
           if(path.slice(-5) === 'close') gv.status = 'closed';
           if(path.slice(-4) === 'draw'){ gv.status = 'drawn'; gv.winner = 'spinqueen'; gv.winner_name = 'spinqueen'; gv.drawn = Date.now(); return res({ok:true, winner:{user:'spinqueen', name:'spinqueen'}, pool:gv.entries}); }
           if(path.slice(-6) === 'cancel') gv.status = 'cancelled';
+          if(path.slice(-4) === 'hide') gv.hidden = body.hidden === false ? 0 : 1;
           return res({ok:true}); }
         if(path === '/admin/site') return res({banner:clone(demoBanner), theme:demoTheme, styles:['gold', 'red', 'purple', 'green']});
         if(path === '/admin/site/banner'){ demoBanner = clone(body); return res({ok:true}); }
@@ -501,7 +502,7 @@
           .catch(function(e){ note(msg, e.code === 'one_at_a_time' ? 'Draw or cancel the current giveaway first.' : 'Could not start it.', 'err'); });
       }})]),
       msg,
-      h('p', {class:'adm-hint', text:'Viewers enter on the Home page with their Twitch login (free, one entry each). Banned players can’t enter or win. When you draw, a winner is picked at random and shown on the site for 3 days.'})
+      h('p', {class:'adm-hint', text:'Viewers enter on the Home page, the Giveaways page or the pop-up with their Twitch login (free, one entry each). Banned players can’t enter or win. When you draw, a winner is picked at random and shown on the site for 3 days (and on the Giveaways page). “Remove from the site” hides a giveaway everywhere.'})
     ]));
     var list = h('div');
     body.appendChild(list);
@@ -525,6 +526,12 @@
     if(g.status === 'open' || g.status === 'closed') tools.push(h('button', {type:'button', class:'adm-btn', text:'Draw winner', onclick:function(){ act('/admin/giveaways/draw', 'Draw a random winner now? Entries close.'); }}));
     if(g.status === 'drawn') tools.push(h('button', {type:'button', class:'adm-btn adm-btn--ghost', text:'Re-draw', onclick:function(){ act('/admin/giveaways/draw', 'Pick a different winner?'); }}));
     if(g.status !== 'cancelled' && g.status !== 'drawn') tools.push(h('button', {type:'button', class:'adm-btn adm-btn--danger', text:'Cancel', onclick:function(){ act('/admin/giveaways/cancel', 'Cancel this giveaway?'); }}));
+    tools.push(g.hidden
+      ? h('button', {type:'button', class:'adm-btn adm-btn--ghost', text:'Show on the site again', onclick:function(){ api('POST', '/admin/giveaways/hide', {id:g.id, hidden:false}).then(function(){ render(); }); }})
+      : h('button', {type:'button', class:'adm-btn adm-btn--ghost', text:'Remove from the site', onclick:function(){
+          if(!confirm('Remove "' + g.title + '" from the site? It disappears from the Home page, the Giveaways page and the pop-up' + (g.status === 'open' ? ', and nobody else can enter' : '') + '. You can show it again later.')) return;
+          api('POST', '/admin/giveaways/hide', {id:g.id, hidden:true}).then(function(){ render(); });
+        }}));
     tools.push(h('button', {type:'button', class:'adm-btn adm-btn--ghost', text:'See entries (' + fmt(g.entries) + ')', onclick:function(){
       entriesBox.innerHTML = '';
       api('GET', '/admin/giveaways/entries?id=' + g.id).then(function(r){
@@ -535,7 +542,7 @@
     var meta = [fmt(g.entries) + ' entries', 'started ' + when(g.created)];
     if(g.status === 'open' && g.ends) meta.push('closes ' + when(g.ends));
     return h('div', {class:'adm-card adm-pred'}, [
-      h('div', {class:'adm-pred-top'}, [h('span', {class:'adm-pill adm-pill--' + (g.status === 'drawn' ? 'resolved' : g.status === 'closed' ? 'locked' : g.status), text:label}), h('b', {text:g.title}), g.prize ? h('span', {class:'adm-muted', text:'— ' + g.prize}) : null]),
+      h('div', {class:'adm-pred-top'}, [h('span', {class:'adm-pill adm-pill--' + (g.status === 'drawn' ? 'resolved' : g.status === 'closed' ? 'locked' : g.status), text:label}), g.hidden ? h('span', {class:'adm-pill', text:'Removed from site'}) : null, h('b', {text:g.title}), g.prize ? h('span', {class:'adm-muted', text:'— ' + g.prize}) : null]),
       h('p', {class:'adm-muted', style:'margin:0', text:meta.join(' · ')}),
       g.winner_name ? h('div', {class:'adm-winner'}, ['🏆 Winner: ', nameLink(g.winner, g.winner_name), ' · ' + when(g.drawn)]) : null,
       h('div', {class:'adm-row'}, tools), info, entriesBox
@@ -790,7 +797,7 @@
 
   /* ---------- log ---------- */
   var LOG_NAMES = {'offers.save':'Saved offers', 'offers.image':'Uploaded image', 'prediction.create':'Opened prediction', 'prediction.lock':'Locked prediction', 'prediction.resolve':'Resolved prediction',
-    'prediction.cancel':'Cancelled prediction', 'giveaway.create':'Started giveaway', 'giveaway.close':'Closed giveaway', 'giveaway.draw':'Drew winner', 'giveaway.redraw':'Re-drew winner', 'giveaway.cancel':'Cancelled giveaway',
+    'prediction.cancel':'Cancelled prediction', 'giveaway.create':'Started giveaway', 'giveaway.close':'Closed giveaway', 'giveaway.draw':'Drew winner', 'giveaway.redraw':'Re-drew winner', 'giveaway.cancel':'Cancelled giveaway', 'giveaway.hide':'Removed giveaway from site', 'giveaway.show':'Showed giveaway again',
     'daily.save':'Changed daily reward', 'daily.reset':'Reset daily reward', 'games.save':'Changed games', 'player.points':'Moved points', 'player.ban':'Banned player', 'player.unban':'Unbanned player',
     'banner.on':'Banner on', 'banner.off':'Banner off', 'theme':'Changed theme', 'socials.save':'Saved social links'};
   function renderLog(body){

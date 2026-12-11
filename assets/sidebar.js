@@ -12,6 +12,7 @@
     bag:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>',
     ext:'<svg class="ext" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14L21 3"/></svg>',
     users:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+    trophy:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg>',
     menu:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg>'
   };
 
@@ -23,6 +24,7 @@
     { href:'/bonus-hunts/', icon:'star', label:'Bonus Hunts' },
     { href:'/shop/',        icon:'bag',  label:'Shop' },
     { href:'/games/',       icon:'dice', label:'Games' },
+    { href:'/giveaways/',   icon:'trophy', label:'Giveaways' },
     { group:'Links' },
     { href:'https://www.twitch.tv/oscolderst', icon:'twitch', label:'Stream', ext:true },
     { href:'/community/', icon:'users', label:'Community' }
@@ -405,14 +407,32 @@
       if(!d) return;
       site = {theme:d.theme, banner:d.banner, giveaway:d.giveaway, at:Date.now()};
       try{ localStorage.setItem('oscolderst_site', JSON.stringify(site)); }catch(e){}
+      window.OSC_SITE = site;
       applyTheme();
       showBanner();
+      giveawayTag();
       window.dispatchEvent(new CustomEvent('oscolderst:site', {detail:site}));
     }).catch(function(){});
   }
+  // "OPEN" tag next to Giveaways in the menu while a giveaway is running
+  function giveawayTag(){
+    document.querySelectorAll('.side-nav a[href="/giveaways/"]').forEach(function(a){
+      var t = a.querySelector('.nav-gw');
+      if(site.giveaway && !t){ t = document.createElement('span'); t.className = 'nav-gw'; t.textContent = 'OPEN'; a.appendChild(t); }
+      else if(!site.giveaway && t) t.remove();
+    });
+  }
+  window.OSC_SITE = site.at ? site : null;
   applyTheme();
   showBanner();
+  giveawayTag();
   loadSite();
+  // giveaway card / page / pop-up (not in the admin panel)
+  if(!/^\/admin\//.test(location.pathname) && !window.OSC_GIVEAWAY){
+    var gws = document.createElement('script');
+    gws.src = '/assets/giveaway.js?v=20261211j';
+    document.body.appendChild(gws);
+  }
   // other scripts (giveaway) can start the same Twitch login
   window.OSC_LOGIN = ubLogin;
 

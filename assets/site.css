@@ -365,7 +365,60 @@
     .gw-action,.gw-btn{width:100%;}
     .gw-winner{align-items:flex-start;}
   }
-  @media (prefers-reduced-motion:reduce){ .gw-gift,.gw-pill.is-open i{animation:none;} }
+  .giveaway-sec--top{padding:22px 0 26px;}
+
+  /* giveaway pop-up (every page, once per visit while one is open) */
+  .gwm-modal{position:fixed;inset:0;z-index:290;display:flex;align-items:center;justify-content:center;padding:16px;overflow-y:auto;background:rgba(5,5,7,.72);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);opacity:0;transition:opacity .2s ease;}
+  .gwm-modal.is-open{opacity:1;}
+  .gwm-card{position:relative;width:100%;max-width:420px;padding:30px 24px 22px;border-radius:26px;text-align:center;
+    background:radial-gradient(circle at 50% 0%,rgba(255,182,72,.24),transparent 60%),radial-gradient(circle at 100% 100%,rgba(145,70,255,.2),transparent 55%),#141417;
+    border:1px solid rgba(255,182,72,.35);box-shadow:0 30px 80px rgba(0,0,0,.6);transform:translateY(12px) scale(.96);transition:transform .25s cubic-bezier(.2,.9,.3,1.3);}
+  .gwm-modal.is-open .gwm-card{transform:none;}
+  .gwm-x{position:absolute;top:10px;right:12px;width:34px;height:34px;border-radius:50%;border:0;background:transparent;color:var(--muted);font-size:24px;line-height:1;cursor:pointer;}
+  .gwm-x:hover{background:rgba(255,255,255,.06);color:var(--text);}
+  .gwm-gift{margin:0 auto 12px;width:84px;height:84px;font-size:46px;}
+  .gwm-top{justify-content:center;}
+  .gwm-title{margin:8px 0 6px;font-size:25px;font-weight:900;letter-spacing:-.3px;}
+  .gwm-prize{margin:0;color:#d6d6de;font-size:15.5px;}
+  .gwm-prize b{color:var(--accent-2);}
+  .gwm-action{margin-top:18px;}
+  .gwm-action .gw-btn{width:100%;}
+  .gwm-more{display:inline-block;margin-top:14px;color:var(--muted);font-size:13px;}
+  .gwm-more:hover{color:var(--text);}
+
+  /* Giveaways page */
+  .gwp{padding:26px 0 70px;}
+  .gwp-loading{color:var(--muted);}
+  .gwp-empty{display:flex;align-items:center;gap:20px;padding:24px 26px;border-radius:24px;background:#161618;border:1px solid var(--border);}
+  .gwp-empty h2{margin:0 0 6px;font-size:22px;}
+  .gwp-empty p{margin:0;color:var(--muted);line-height:1.5;}
+  .gwp-links{display:flex;gap:8px;margin-top:12px;}
+  .gwp-links a{padding:8px 14px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border);color:var(--text);text-decoration:none;font-weight:700;font-size:13.5px;}
+  .gwp-links a:hover{border-color:var(--accent);}
+  .gwp-head{display:flex;align-items:center;gap:10px;margin:40px 0 14px;}
+  .gwp-head svg{width:24px;height:24px;color:var(--accent);}
+  .gwp-head h2{margin:0;font-size:24px;font-weight:800;}
+  .gwp-past{display:flex;flex-direction:column;gap:10px;}
+  .gwp-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:16px;padding:14px 18px;border-radius:18px;background:#161618;border:1px solid var(--border);}
+  .gwp-trophy{font-size:26px;}
+  .gwp-info{display:flex;flex-direction:column;min-width:0;}
+  .gwp-info b{font-size:16px;}
+  .gwp-info span{color:var(--muted);font-size:13.5px;}
+  .gwp-win{display:flex;flex-direction:column;align-items:flex-end;}
+  .gwp-win small,.gwp-when small{font-size:11px;font-weight:800;letter-spacing:.8px;text-transform:uppercase;color:var(--muted);}
+  .gwp-win b{color:var(--accent);font-size:16px;}
+  .gwp-when{display:flex;flex-direction:column;align-items:flex-end;color:#cfcfd6;font-size:13.5px;min-width:110px;}
+  .gwp-none{color:var(--muted);}
+  .gwp-rules{margin-top:36px;padding:20px 24px;border-radius:20px;background:#131316;border:1px solid var(--border);}
+  .gwp-rules h3{margin:0 0 8px;font-size:17px;}
+  .gwp-rules ul{margin:0;padding-left:20px;color:#cfcfd6;line-height:1.7;font-size:14.5px;}
+  .gwp-rules a{color:var(--accent);}
+  @media (max-width:760px){
+    .gwp-row{grid-template-columns:auto minmax(0,1fr);gap:4px 14px;}
+    .gwp-win,.gwp-when{grid-column:2;align-items:flex-start;flex-direction:row;gap:8px;align-items:baseline;}
+    .gwp-empty{flex-direction:column;align-items:flex-start;}
+  }
+  @media (prefers-reduced-motion:reduce){ .gw-gift,.gw-pill.is-open i{animation:none;} .gwm-card{transition:none;} }
 
   /* Home: "Join Our Community" row of social cards */
   .home-socials{padding:0 0 56px;}

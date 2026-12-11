@@ -565,6 +565,8 @@ async function setupExtras(env) {
     env.DB.prepare('CREATE TABLE IF NOT EXISTS giveaway_entries (gid INTEGER, user TEXT, name TEXT, ts INTEGER, PRIMARY KEY (gid, user))'),
     env.DB.prepare('CREATE TABLE IF NOT EXISTS admin_log (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, admin TEXT, action TEXT, detail TEXT)')
   ]);
+  // added later: giveaways can be removed from the site (kept in the admin panel)
+  await env.DB.prepare('ALTER TABLE giveaways ADD COLUMN hidden INTEGER DEFAULT 0').run().catch(() => {});
   extrasReady = true;
 }
 async function kvGet(env, k) { const r = await env.DB.prepare('SELECT v, exp FROM kv WHERE k = ?').bind(k).first(); return r && r.exp > Date.now() ? JSON.parse(r.v) : null; }
@@ -608,13 +610,21 @@ async function handleExtras(req, env, path, json, limits) {
     const st = await loadSettings(env), b = st.banner;
     const g = await currentGiveaway(env, null);
     return json({ banner: b && b.on && b.text ? { id: b.id, text: b.text, link: b.link || '', linkText: b.linkText || '', style: b.style || 'gold' } : null,
-                  theme: st.theme || 'auto', giveaway: g && g.status === 'open' ? { id: g.id, title: g.title } : null });
+                  theme: st.theme || 'auto', giveaway: g && g.status === 'open' ? { id: g.id, title: g.title, prize: g.prize, ends: g.ends, entries: g.entries } : null });
   }
 
   /* ---- giveaway: the current one (and whether I entered, when logged in) ---- */
   if (path === '/giveaway' && req.method === 'GET') {
     const user = await verify(env, req.headers.get('Authorization'));
     return json({ giveaway: await currentGiveaway(env, user) });
+  }
+
+  /* ---- Giveaways page: the current one and past winners ---- */
+  if (path === '/giveaways' && req.method === 'GET') {
+    const user = await verify(env, req.headers.get('Authorization'));
+    const current = await currentGiveaway(env, user);
+    const past = (await env.DB.prepare("SELECT g.id, g.title, g.prize, g.winner_name AS winner, g.drawn, (SELECT COUNT(*) FROM giveaway_entries e WHERE e.gid = g.id) AS entries FROM giveaways g WHERE g.status = 'drawn' AND COALESCE(g.hidden, 0) = 0 ORDER BY g.drawn DESC LIMIT 20").all()).results;
+    return json({ current, past: past.filter(x => !current || x.id !== current.id) });
   }
 
   /* ---- predictions: the current one, with pools (and my entry when logged in) ---- */
@@ -876,7 +886,7 @@ async function playerGate(req, env, path, limits, user) {
 
 /* ---------- giveaways ---------- */
 async function currentGiveaway(env, user) {
-  let g = await env.DB.prepare("SELECT * FROM giveaways WHERE status IN ('open', 'closed') OR (status = 'drawn' AND drawn > ?) ORDER BY id DESC LIMIT 1")
+  let g = await env.DB.prepare("SELECT * FROM giveaways WHERE COALESCE(hidden, 0) = 0 AND (status IN ('open', 'closed') OR (status = 'drawn' AND drawn > ?)) ORDER BY id DESC LIMIT 1")
     .bind(Date.now() - 3 * 864e5).first();
   if (!g) return null;
   if (g.status === 'open' && g.ends && Date.now() > g.ends) {          // entries close by themselves at the end time
@@ -998,7 +1008,7 @@ async function handleAdminExtras(req, env, path, json, limits, admin, body) {
     const title = String(body.title || '').trim().slice(0, 100), prize = String(body.prize || '').trim().slice(0, 100);
     const minutes = body.minutes ? nInt(body.minutes, 1, 60 * 24 * 60) : 0;
     if (!title || minutes == null) return json({ error: 'bad_request' }, 400);
-    if (await env.DB.prepare("SELECT 1 FROM giveaways WHERE status IN ('open', 'closed')").first()) return json({ error: 'one_at_a_time' }, 409);
+    if (await env.DB.prepare("SELECT 1 FROM giveaways WHERE status IN ('open', 'closed') AND COALESCE(hidden, 0) = 0").first()) return json({ error: 'one_at_a_time' }, 409);
     await env.DB.prepare("INSERT INTO giveaways (title, prize, status, created, ends) VALUES (?, ?, 'open', ?, ?)").bind(title, prize, Date.now(), minutes ? Date.now() + minutes * 60000 : null).run();
     await logAdmin(env, admin, 'giveaway.create', title + (prize ? ' — ' + prize : '') + (minutes ? ' (' + minutes + ' min)' : ''));
     return json({ ok: true });
@@ -1021,6 +1031,12 @@ async function handleAdminExtras(req, env, path, json, limits, admin, body) {
       await env.DB.prepare("UPDATE giveaways SET status = 'drawn', winner = ?, winner_name = ?, drawn = ?, closed = COALESCE(closed, ?) WHERE id = ?").bind(w.user, w.name, Date.now(), Date.now(), g.id).run();
       await logAdmin(env, admin, g.winner ? 'giveaway.redraw' : 'giveaway.draw', g.title + ': ' + w.name + ' won (' + pool.length + ' in the draw)');
       return json({ ok: true, winner: w, pool: pool.length });
+    }
+    if (path === '/admin/giveaways/hide') {
+      const hidden = body.hidden === false ? 0 : 1;
+      await env.DB.prepare('UPDATE giveaways SET hidden = ? WHERE id = ?').bind(hidden, g.id).run();
+      await logAdmin(env, admin, hidden ? 'giveaway.hide' : 'giveaway.show', g.title);
+      return json({ ok: true });
     }
     if (path === '/admin/giveaways/cancel') {
       await env.DB.prepare("UPDATE giveaways SET status = 'cancelled', closed = COALESCE(closed, ?) WHERE id = ?").bind(Date.now(), g.id).run();

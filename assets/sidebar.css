@@ -178,6 +178,7 @@ body.has-sidebar main{max-width:none;padding:0 40px;}
 .live-badge--mobile{display:none;}
 .nav-live{margin-left:auto;padding:2px 7px;border-radius:6px;background:#e91916;color:#fff;font-size:10px;font-weight:900;letter-spacing:.8px;}
 .nav-live + .ext{margin-left:8px !important;}
+.nav-gw{margin-left:auto;padding:2px 7px;border-radius:6px;background:#1fae5b;color:#fff;font-size:10px;font-weight:900;letter-spacing:.8px;}
 @keyframes live-pulse{50%{opacity:.35;}}
 @media (prefers-reduced-motion:reduce){ .live-badge i{animation:none;} }
 
