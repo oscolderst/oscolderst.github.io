@@ -1,0 +1,63 @@
+/* Christmas theme: an extra layer on top of the normal styles. sidebar.js loads it (with xmas.js) only from 1 December to 6 January. */
+:root.xmas{
+  --xmas-red:#d6283a;
+  --xmas-red-2:#9e1424;
+  --xmas-green:#1f8f4e;
+  --xmas-snow:#f4f8ff;
+}
+/* red and green glow behind the page instead of the gold one */
+.xmas body::before{
+  background:
+    radial-gradient(circle at 12% -8%, rgba(214,40,58,.20), transparent 42%),
+    radial-gradient(circle at 92% -6%, rgba(31,143,78,.18), transparent 40%),
+    radial-gradient(circle at 50% -14%, rgba(255,182,72,.08), transparent 45%);
+}
+
+/* falling snow */
+.xmas-snow{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:40;}
+
+/* Santa hat on the logo */
+.xmas .side-brand,.xmas .mobile-brand{position:relative;}
+.xmas-hat{position:absolute;pointer-events:none;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 56'%3E%3Cpath d='M8 44 C14 22 30 6 48 8 C56 9 60 16 58 26 C54 20 48 18 44 22 C40 28 44 40 46 44 Z' fill='%23d6283a'/%3E%3Cpath d='M30 10 C40 6 50 8 54 14 C48 12 40 14 34 20 Z' fill='%23ffffff' opacity='.18'/%3E%3Crect x='3' y='40' width='48' height='12' rx='6' fill='%23f4f8ff'/%3E%3Ccircle cx='58' cy='28' r='6' fill='%23f4f8ff'/%3E%3C/svg%3E") no-repeat center/contain;}
+.xmas .side-brand .xmas-hat{width:36px;height:32px;left:calc(50% - 86px);top:-13px;transform:rotate(-16deg);}
+.xmas .mobile-brand .xmas-hat{width:22px;height:20px;left:-8px;top:-10px;transform:rotate(-16deg);}
+
+/* string of lights under the top bar */
+.xmas .user-bar::after,.xmas .mobile-bar::after{
+  content:"";position:absolute;left:0;right:0;bottom:-11px;height:16px;pointer-events:none;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='16'%3E%3Cpath d='M0 2 Q30 9 60 2 T120 2' fill='none' stroke='%23314a36' stroke-width='1.5'/%3E%3Cg%3E%3Crect x='13' y='5' width='4' height='3' fill='%23555'/%3E%3Cellipse cx='15' cy='11' rx='3.2' ry='4.4' fill='%23ff4d5e'/%3E%3Crect x='43' y='5' width='4' height='3' fill='%23555'/%3E%3Cellipse cx='45' cy='11' rx='3.2' ry='4.4' fill='%23ffc94d'/%3E%3Crect x='73' y='5' width='4' height='3' fill='%23555'/%3E%3Cellipse cx='75' cy='11' rx='3.2' ry='4.4' fill='%2334d17a'/%3E%3Crect x='103' y='5' width='4' height='3' fill='%23555'/%3E%3Cellipse cx='105' cy='11' rx='3.2' ry='4.4' fill='%235ab4ff'/%3E%3C/g%3E%3C/svg%3E") repeat-x;
+  filter:drop-shadow(0 0 4px rgba(255,220,150,.55));
+  animation:xmas-twinkle 1.6s steps(2,jump-none) infinite;
+}
+@keyframes xmas-twinkle{from{filter:drop-shadow(0 0 3px rgba(255,220,150,.35)) brightness(.85);}to{filter:drop-shadow(0 0 7px rgba(255,220,150,.75)) brightness(1.2);}}
+
+/* greeting in the top bar */
+.xmas-greet{margin-right:auto;display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:800;color:var(--text);letter-spacing:.2px;}
+.xmas-greet b{color:var(--xmas-red);font-weight:900;}
+.xmas-greet span[aria-hidden]{font-size:17px;}
+@media (max-width:900px){.xmas-greet{display:none;}}
+
+/* "Claim Offers" tile: Christmas red with a snow cap */
+.xmas .side-promo.accent{background:linear-gradient(135deg,var(--xmas-red),var(--xmas-red-2));color:#fff;padding-top:16px;}
+.xmas .side-promo.accent .promo-icon{background:rgba(255,255,255,.16);}
+.xmas .side-promo.accent .promo-icon svg{stroke:#fff;}
+
+/* snow caps */
+.xmas .side-promo.accent::before,.xmas .deal::before{
+  content:"";position:absolute;left:0;right:0;top:0;height:12px;pointer-events:none;z-index:3;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='90' height='12' preserveAspectRatio='none'%3E%3Cpath d='M0 0 H90 V5 C84 5 82 10 77 10 C72 10 72 5 64 5 C58 5 57 8 52 8 C47 8 46 4 38 4 C31 4 31 11 25 11 C19 11 19 5 12 5 C6 5 5 8 0 7 Z' fill='%23f4f8ff'/%3E%3C/svg%3E") repeat-x;
+  background-size:90px 12px;
+  filter:drop-shadow(0 2px 2px rgba(0,0,0,.25));
+}
+.xmas .deal{position:relative;}
+.xmas .deal::before{height:16px;background-size:110px 16px;}
+
+/* active menu item and selected tabs pick up a little red */
+.xmas .side-nav a.is-active{background:linear-gradient(90deg,rgba(214,40,58,.18),rgba(255,182,72,.08));}
+
+/* footer greeting */
+.xmas footer::before{content:"\2744\FE0F  Merry Christmas & Happy New Year from OSCOLDERST  \2744\FE0F";display:block;margin-bottom:10px;font-weight:800;color:var(--accent-2);letter-spacing:.3px;}
+
+@media (prefers-reduced-motion:reduce){
+  .xmas .user-bar::after,.xmas .mobile-bar::after{animation:none;}
+}

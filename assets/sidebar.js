@@ -208,6 +208,24 @@
     document.head.appendChild(cf);
   }
 
+  /* ---------- seasonal theme: Christmas from 1 December to 6 January (visitor's own date) ----------
+     Test any day with ?theme=xmas, or turn it off with ?theme=normal. */
+  (function(){
+    var now = new Date(), m = now.getMonth(), d = now.getDate();
+    var on = m === 11 || (m === 0 && d <= 6);
+    var force = (location.search.match(/[?&]theme=(xmas|normal)\b/) || [])[1];
+    if(force) on = force === 'xmas';
+    if(!on) return;
+    var v = '20261211a';
+    var css = document.createElement('link');
+    css.rel = 'stylesheet';
+    css.href = '/assets/xmas.css?v=' + v;
+    document.head.appendChild(css);
+    var js = document.createElement('script');
+    js.src = '/assets/xmas.js?v=' + v;
+    document.head.appendChild(js);
+  })();
+
   /* ---------- LIVE badge: shown in the top bar and next to "Stream" in the menu while the stream is on ---------- */
   var LIVE_API = 'https://oscolderst-games.oscolderst.workers.dev/live';
   function showLive(d){
