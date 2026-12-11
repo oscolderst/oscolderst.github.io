@@ -100,7 +100,9 @@
   var ubIcons = {
     twitch:'<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4.3 3 3 6.4v13.3h4.6V22h2.6l2.4-2.3h3.7l5-4.9V3H4.3zm15.4 11-2.9 2.8h-4.6l-2.4 2.4v-2.4H6V4.8h13.7V14zM16.9 7.9v4.9h-1.7V7.9h1.7zm-4.6 0v4.9h-1.7V7.9h1.7z"/></svg>',
     coin:'<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#ffb648"/><circle cx="12" cy="12" r="6.5" fill="none" stroke="#a8650f" stroke-width="2"/></svg>',
-    chev:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>'
+    chev:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
+    gift:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7M7.5 8a2.5 2.5 0 0 1 0-5C11 3 12 8 12 8s1-5 4.5-5a2.5 2.5 0 0 1 0 5"/></svg>',
+    fire:'<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2c.6 3.2 2.6 4.9 4.3 6.7C18 10.5 19 12.4 19 15a7 7 0 0 1-14 0c0-2.3.9-4 2.2-5.4.2 1.6.9 2.8 2.2 3.4C9 9.4 10.3 5.3 12 2zm0 11.5c-.4 1.6-2.5 2.5-2.5 4.4a2.5 2.5 0 0 0 5 0c0-1.9-2.1-2.8-2.5-4.4z"/></svg>'
   };
   function ubRead(k, json){ try{ var v = localStorage.getItem(k); return json ? JSON.parse(v || 'null') : v; }catch(e){ return null; } }
   function ubUser(){
@@ -112,6 +114,12 @@
   }
   var ubState = {points:null, label:'points'};
   function ubFmt(n){ return Number(n || 0).toLocaleString('en-US'); }
+  function ubShort(n){
+    n = Number(n || 0);
+    if(n < 10000) return ubFmt(n);
+    if(n < 1e6) return Math.floor(n / 1000) + 'K';
+    return (Math.floor(n / 1e4) / 100).toFixed(2).replace(/\.?0+$/, '') + 'M';
+  }
   function ubRender(){
     var u = ubUser();
     document.querySelectorAll('.ub-slot').forEach(function(slot){
@@ -132,7 +140,7 @@
       var nm = document.createElement('span'); nm.className = 'ub-name'; nm.textContent = u.name;
       var pts = document.createElement('span'); pts.className = 'ub-points';
       pts.innerHTML = ubIcons.coin;
-      var val = document.createElement('b'); val.textContent = ubState.points == null ? '…' : ubFmt(ubState.points); pts.appendChild(val);
+      var val = document.createElement('b'); val.textContent = ubState.points == null ? '…' : (slot.closest('.mobile-bar') ? ubShort(ubState.points) : ubFmt(ubState.points)); pts.appendChild(val);
       var lab = document.createElement('small'); lab.textContent = ubState.label; pts.appendChild(lab);
       pill.appendChild(av); pill.appendChild(nm); pill.appendChild(pts);
       pill.insertAdjacentHTML('beforeend', '<span class="ub-chev">' + ubIcons.chev + '</span>');
@@ -150,6 +158,7 @@
         menu.hidden = !open; pill.setAttribute('aria-expanded', String(open));
       });
       wrap.appendChild(pill); wrap.appendChild(menu);
+      slot.appendChild(drButton());
       slot.appendChild(wrap);
     });
   }
@@ -189,13 +198,154 @@
     ubRender();
     window.dispatchEvent(new CustomEvent('oscolderst:auth', {detail:{loggedIn:false}}));
   }
+  /* ---------- daily reward: a button in the top bar, once a day (Portugal time), with a streak ---------- */
+  var DR_API = 'https://oscolderst-games.oscolderst.workers.dev';
+  var dr = {status:null, skew:0, busy:false, timer:null};
+  function drSession(){ var g = ubRead('oscolderst_games', true); return g && g.session ? g.session : null; }
+  function drLeft(){ return dr.status ? Math.max(0, dr.status.nextAt - (Date.now() + dr.skew)) : 0; }
+  function drFmtLeft(ms){
+    var m = Math.ceil(ms / 60000), h = Math.floor(m / 60); m = m % 60;
+    return h ? h + 'h ' + (m < 10 ? '0' : '') + m + 'm' : m + 'm';
+  }
+  function drAmount(){ return dr.status ? dr.status.amount : 100; }
+  function drRule(){ return (dr.status && dr.status.rule) || {base:100, step:10, max:0}; }
+  function drAmountFor(day){ var r = drRule(), a = r.base + r.step * (Math.max(1, day) - 1); return r.max ? Math.min(r.max, a) : a; }
+  function drButton(){
+    var st = dr.status, ready = !st || st.available;
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'ub-daily' + (ready ? ' is-ready' : '');
+    if(ready){
+      b.innerHTML = ubIcons.gift + '<span class="ub-daily-txt">Daily <b>+' + ubFmt(drAmount()) + '</b></span>';
+      b.title = 'Claim your daily ' + ubFmt(drAmount()) + ' ' + ubState.label;
+      if(st && st.streak) b.insertAdjacentHTML('beforeend', '<span class="ub-daily-streak">' + ubIcons.fire + st.streak + '</span>');
+    } else {
+      b.innerHTML = '<span class="ub-daily-fire">' + ubIcons.fire + '</span><b class="ub-daily-n">' + st.streak + '</b><span class="ub-daily-txt">day' + (st.streak === 1 ? '' : 's') + '</span>';
+      b.title = 'Daily reward claimed. Next one in ' + drFmtLeft(drLeft());
+    }
+    b.setAttribute('aria-label', b.title);
+    b.addEventListener('click', function(e){ e.stopPropagation(); drClick(); });
+    return b;
+  }
+  function drSetStatus(d){
+    if(!d || d.nextAt == null) return;
+    dr.status = d;
+    dr.skew = d.now ? d.now - Date.now() : 0;
+    clearTimeout(dr.timer);
+    if(!d.available) dr.timer = setTimeout(drLoad, Math.min(drLeft() + 2000, 2147483000));
+    ubRender();
+  }
+  function drFetch(path, method){
+    var s = drSession();
+    return fetch(DR_API + path, {method: method || 'GET', headers: {Authorization: 'Bearer ' + s}}).then(function(r){
+      return r.json().catch(function(){ return {}; }).then(function(d){ d._status = r.status; return d; });
+    });
+  }
+  function drExpired(){
+    try{ localStorage.removeItem('oscolderst_games'); }catch(e){}
+    dr.status = null;
+    ubLoadPoints();
+  }
+  function drLoad(){
+    if(!drSession()){ if(dr.status){ dr.status = null; ubRender(); } return; }
+    drFetch('/daily').then(function(d){
+      if(d._status === 401) return drExpired();
+      if(d._status === 200) drSetStatus(d);
+    }).catch(function(){});
+  }
+  function drClick(){
+    if(!drSession()) return drModal('login');
+    if(dr.status && !dr.status.available) return drModal('claimed');
+    if(dr.busy) return;
+    dr.busy = true;
+    document.querySelectorAll('.ub-daily').forEach(function(b){ b.disabled = true; });
+    drFetch('/daily/claim', 'POST').then(function(d){
+      if(d._status === 401){ drExpired(); return drModal('login'); }
+      if(d._status === 200){
+        drSetStatus(d);
+        if(typeof d.balance === 'number' && !isNaN(d.balance)){
+          ubState.points = d.balance;
+          try{ window.dispatchEvent(new CustomEvent('oscolderst:daily', {detail:{balance:d.balance}})); }catch(e){}
+        } else ubLoadPoints();
+        ubRender();
+        return drModal('won', d);
+      }
+      if(d.error === 'already_claimed'){ drSetStatus(d); return drModal('claimed'); }
+      drModal('error');
+    }).catch(function(){ drModal('error'); }).then(function(){
+      dr.busy = false;
+      document.querySelectorAll('.ub-daily').forEach(function(b){ b.disabled = false; });
+    });
+  }
+  function drWeek(streak){
+    var filled = streak ? ((streak - 1) % 7) + 1 : 0, out = '';
+    for(var i = 1; i <= 7; i++){
+      var day = Math.floor(Math.max(streak - 1, 0) / 7) * 7 + i;
+      out += '<span class="dr-day' + (i <= filled ? ' is-on' : '') + '"><i>' + (i <= filled ? ubIcons.fire : '') + '</i>Day ' + day + '<small>+' + ubFmt(drAmountFor(day)) + '</small></span>';
+    }
+    return '<div class="dr-week">' + out + '</div>';
+  }
+  var drEl = null, drTick = null;
+  function drClose(){
+    if(!drEl) return;
+    clearInterval(drTick);
+    drEl.classList.remove('is-open');
+    var el = drEl; drEl = null;
+    setTimeout(function(){ el.remove(); }, 200);
+    document.removeEventListener('keydown', drKey);
+  }
+  function drKey(e){ if(e.key === 'Escape') drClose(); }
+  function drModal(kind, d){
+    if(drEl) drEl.remove();
+    var st = dr.status || {}, label = ubState.label, html;
+    if(kind === 'won'){
+      html = '<div class="dr-burst">' + ubIcons.coin + '</div>' +
+        '<h2 class="dr-title">You won <span>' + ubFmt(d.claimed) + ' ' + label + '</span>!</h2>' +
+        '<p class="dr-sub">The ' + label + ' were added to your balance' + (ubState.points != null ? ': now <b>' + ubFmt(ubState.points) + '</b>.' : '.') + '</p>' +
+        '<div class="dr-streak">' + ubIcons.fire + '<b>' + d.streak + '-day streak</b>' + (d.best > d.streak ? '<small>Best: ' + d.best + '</small>' : '') + '</div>' +
+        drWeek(d.streak) +
+        '<p class="dr-next">Come back tomorrow for <b>+' + ubFmt(d.amount) + '</b>.' + (drRule().max && d.claimed >= drRule().max ? ' You\'re at the max daily reward!' : drRule().step ? ' Every day in a row adds +' + ubFmt(drRule().step) + (drRule().max ? ', up to ' + ubFmt(drRule().max) : '') + '.' : '') + '</p>' +
+        '<button type="button" class="dr-ok">Nice!</button>';
+    } else if(kind === 'claimed'){
+      html = '<div class="dr-burst is-done">' + ubIcons.fire + '</div>' +
+        '<h2 class="dr-title">Already claimed today</h2>' +
+        '<p class="dr-sub">Your next ' + ubFmt(drAmount()) + ' ' + label + ' are ready in <b class="dr-left">' + drFmtLeft(drLeft()) + '</b>.</p>' +
+        '<div class="dr-streak">' + ubIcons.fire + '<b>' + (st.streak || 0) + '-day streak</b>' + (st.best > st.streak ? '<small>Best: ' + st.best + '</small>' : '') + '</div>' +
+        drWeek(st.streak || 0) +
+        '<button type="button" class="dr-ok">OK</button>';
+    } else if(kind === 'login'){
+      html = '<div class="dr-burst">' + ubIcons.gift + '</div>' +
+        '<h2 class="dr-title">Free ' + label + ' every day</h2>' +
+        '<p class="dr-sub">Log in with Twitch to claim <b>' + ubFmt(drRule().base) + ' ' + label + '</b> every day' + (drRule().step ? ', plus <b>+' + ubFmt(drRule().step) + '</b> more for every day in a row.' : ' and build your streak.') + '</p>' +
+        '<button type="button" class="dr-ok dr-login">' + ubIcons.twitch + 'Log in with Twitch</button>';
+    } else {
+      html = '<div class="dr-burst is-done">' + ubIcons.gift + '</div>' +
+        '<h2 class="dr-title">Something went wrong</h2>' +
+        '<p class="dr-sub">We couldn\'t add your ' + label + ' right now. Please try again in a moment.</p>' +
+        '<button type="button" class="dr-ok">OK</button>';
+    }
+    drEl = document.createElement('div');
+    drEl.className = 'dr-modal' + (kind === 'won' ? ' is-won' : '');
+    drEl.innerHTML = '<div class="dr-card" role="dialog" aria-modal="true" aria-label="Daily reward"><button type="button" class="dr-x" aria-label="Close">&times;</button>' + html + '</div>';
+    document.body.appendChild(drEl);
+    drEl.addEventListener('click', function(e){ if(e.target === drEl) drClose(); });
+    drEl.querySelector('.dr-x').addEventListener('click', drClose);
+    var ok = drEl.querySelector('.dr-ok');
+    ok.addEventListener('click', kind === 'login' ? function(){ drClose(); ubLogin(); } : drClose);
+    document.addEventListener('keydown', drKey);
+    if(kind === 'claimed') drTick = setInterval(function(){ var l = drEl && drEl.querySelector('.dr-left'); if(l) l.textContent = drFmtLeft(drLeft()); }, 30000);
+    requestAnimationFrame(function(){ if(drEl) drEl.classList.add('is-open'); });
+    try{ ok.focus({focusVisible:false}); }catch(e){ ok.focus(); }
+  }
+
   // Other scripts (Games) tell us about logins and new balances.
   window.addEventListener('oscolderst:points', function(e){ if(e.detail && e.detail.balance != null){ ubState.points = e.detail.balance; ubRender(); } });
-  window.addEventListener('oscolderst:auth', function(e){ if(e.detail && e.detail.loggedIn) ubLoadPoints(); else { ubState.points = null; ubRender(); } });
-  window.addEventListener('storage', function(e){ if(e.key === 'oscolderst_games' || e.key === 'oscolderst_twitch_user') ubLoadPoints(); });
-  document.addEventListener('visibilitychange', function(){ if(!document.hidden) ubLoadPoints(); });
+  window.addEventListener('oscolderst:auth', function(e){ if(e.detail && e.detail.loggedIn){ ubLoadPoints(); drLoad(); } else { ubState.points = null; dr.status = null; ubRender(); } });
+  window.addEventListener('storage', function(e){ if(e.key === 'oscolderst_games' || e.key === 'oscolderst_twitch_user'){ ubLoadPoints(); drLoad(); } });
+  document.addEventListener('visibilitychange', function(){ if(!document.hidden){ ubLoadPoints(); drLoad(); } });
   ubRender();
   ubLoadPoints();
+  drLoad();
 
   /* ---------- visit statistics: Cloudflare Web Analytics (no cookies, nothing personal) ----------
      Paste the token from Cloudflare → Analytics & Logs → Web Analytics → oscolderst.com. Empty = off. */

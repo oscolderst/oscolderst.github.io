@@ -529,6 +529,9 @@ async function verify(env, header, allowAdmin) {
  *   ADMIN_DISCORD_IDS     text    Discord user IDs allowed in the admin panel, comma separated
  *   GITHUB_TOKEN          secret  GitHub fine-grained token with "Contents: read and write" on the site repo
  *   GITHUB_REPO           text    default oscolderst/oscolderst.github.io (branch main)
+ *   DAILY_BONUS           text    points given by the daily reward button on day 1 of a streak (default 100)
+ *   DAILY_STREAK_STEP     text    extra points for every further day in a row (default 10: 100, 110, 120…)
+ *   DAILY_MAX             text    most points the daily reward can reach (default 300, reached on day 21)
  * ===================================================================================== */
 const OFFERS_PATH = 'data/offers.json';
 const OFFER_ICONS = ['gift', 'spins', 'ball', 'card', 'layers', 'repeat', 'slot', 'clock', 'calendar', 'users', 'percent', 'star', 'cash'];
@@ -545,7 +548,8 @@ async function setupExtras(env) {
     env.DB.prepare('CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT, exp INTEGER)'),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS predictions (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, opt_a TEXT, opt_b TEXT, status TEXT, winner INTEGER, created INTEGER, closed INTEGER)"),
     env.DB.prepare('CREATE TABLE IF NOT EXISTS pred_entries (pred_id INTEGER, user TEXT, name TEXT, option INTEGER, amount INTEGER, payout INTEGER DEFAULT 0, paid INTEGER DEFAULT 0, ts INTEGER, PRIMARY KEY (pred_id, user))'),
-    env.DB.prepare('CREATE TABLE IF NOT EXISTS crash (user TEXT PRIMARY KEY, bet_id INTEGER, bet INTEGER, crash REAL, start INTEGER, auto REAL)')
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS crash (user TEXT PRIMARY KEY, bet_id INTEGER, bet INTEGER, crash REAL, start INTEGER, auto REAL)'),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS daily (user TEXT PRIMARY KEY, name TEXT, last_day TEXT, streak INTEGER, best INTEGER, total INTEGER, claims INTEGER)')
   ]);
   extrasReady = true;
 }
@@ -688,6 +692,40 @@ async function handleExtras(req, env, path, json, limits) {
 
 /* Routes for logged-in players. Returns a Response or null. */
 async function handlePlayerExtras(req, env, path, json, limits, user) {
+  /* ---- daily reward: once per day (Portugal time), with a streak of days in a row ---- */
+  if (path === '/daily' && req.method === 'GET') {
+    const row = await env.DB.prepare('SELECT * FROM daily WHERE user = ?').bind(user.login).first();
+    return json(dailyView(env, row));
+  }
+  if (path === '/daily/claim' && req.method === 'POST') {
+    if (!(await lock(env, user.login))) return json({ error: 'busy' }, 429);
+    try {
+      const day = lisbonDay(Date.now());
+      const row = await env.DB.prepare('SELECT * FROM daily WHERE user = ?').bind(user.login).first();
+      if (row && row.last_day === day) return json({ error: 'already_claimed', ...dailyView(env, row) }, 409);
+      const streak = row && row.last_day === shiftDay(day, -1) ? row.streak + 1 : 1;
+      const amount = dailyAmount(env, streak);
+      const next = { user: user.login, name: user.name, last_day: day, streak, best: Math.max(streak, row ? row.best : 0),
+                     total: (row ? row.total : 0) + amount, claims: (row ? row.claims : 0) + 1 };
+      // Mark the day as claimed first (only if nobody else did in the meantime), then pay.
+      const w = row
+        ? await env.DB.prepare('UPDATE daily SET name = ?, last_day = ?, streak = ?, best = ?, total = ?, claims = ? WHERE user = ? AND last_day IS ?')
+            .bind(next.name, day, streak, next.best, next.total, next.claims, user.login, row.last_day).run()
+        : await env.DB.prepare('INSERT OR IGNORE INTO daily (user, name, last_day, streak, best, total, claims) VALUES (?, ?, ?, ?, ?, ?, ?)')
+            .bind(user.login, next.name, day, streak, next.best, next.total, next.claims).run();
+      if (w.meta.changes !== 1) return json({ error: 'busy' }, 429);
+      const pay = await addPoints(env, user.login, amount);
+      if (!pay.ok) {
+        // Payment failed: give the day back so the player can try again.
+        if (row) await env.DB.prepare('UPDATE daily SET name = ?, last_day = ?, streak = ?, best = ?, total = ?, claims = ? WHERE user = ?')
+          .bind(row.name, row.last_day, row.streak, row.best, row.total, row.claims, user.login).run();
+        else await env.DB.prepare('DELETE FROM daily WHERE user = ?').bind(user.login).run();
+        return json({ error: 'points_error' }, 502);
+      }
+      return json({ ...dailyView(env, next), claimed: amount, balance: pay.balance });
+    } finally { await unlock(env, user.login); }
+  }
+
   if (path === '/predictions/bet' && req.method === 'POST') {
     const body = await req.json().catch(() => ({}));
     const id = Number(body.id), option = Number(body.option), amount = Number(body.amount);
@@ -748,6 +786,33 @@ async function handlePlayerExtras(req, env, path, json, limits, user) {
     } finally { await unlock(env, user.login); }
   }
   return null;
+}
+
+/* ---------- daily reward helpers ---------- */
+function dailyRule(env) {
+  const step = parseInt(env.DAILY_STREAK_STEP, 10);
+  return { base: int(env.DAILY_BONUS, 100), step: Number.isFinite(step) && step >= 0 ? step : 10, max: int(env.DAILY_MAX, 300) };
+}
+function dailyAmount(env, streak) {                 // day 1 = base, then +step for every day in a row
+  const r = dailyRule(env), a = r.base + r.step * (Math.max(1, streak) - 1);
+  return r.max ? Math.min(r.max, a) : a;
+}
+const lisbonFmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Lisbon', year: 'numeric', month: '2-digit', day: '2-digit' });
+function lisbonDay(ms) { return lisbonFmt.format(new Date(ms)); }                       // "YYYY-MM-DD" in Portugal
+function shiftDay(day, n) { return new Date(Date.parse(day + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10); }
+function nextLisbonMidnight(now) {
+  const tomorrow = shiftDay(lisbonDay(now), 1), base = Date.parse(tomorrow + 'T00:00:00Z');
+  for (const off of [0, 36e5, 72e5]) { const t = base - off; if (lisbonDay(t) === tomorrow && lisbonDay(t - 1) !== tomorrow) return t; }
+  return base;
+}
+function dailyView(env, row) {
+  const now = Date.now(), day = lisbonDay(now);
+  const claimedToday = !!row && row.last_day === day;
+  const alive = !!row && (claimedToday || row.last_day === shiftDay(day, -1));   // streak still going?
+  const streak = alive ? row.streak : 0;
+  // amount of the next claim: today's if not claimed yet, otherwise tomorrow's (if the streak goes on)
+  return { amount: dailyAmount(env, streak + 1), rule: dailyRule(env), available: !claimedToday, streak, best: row ? row.best : 0,
+           nextAt: nextLisbonMidnight(now), now };
 }
 
 /* ---------- predictions ---------- */

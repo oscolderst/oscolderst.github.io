@@ -231,6 +231,8 @@
   function clearUser(){ state.me = null; state.meError = ''; state.minesGame = null; state.bjGame = null; state.crashGame = null; render(); }
   function notifyAuth(on){ try{ window.dispatchEvent(new CustomEvent('oscolderst:auth', {detail:{loggedIn:on}})); }catch(e){} }
   function notifyPoints(v){ try{ window.dispatchEvent(new CustomEvent('oscolderst:points', {detail:{balance:v}})); }catch(e){} }
+  // daily reward claimed from the top bar
+  window.addEventListener('oscolderst:daily', function(e){ if(e.detail && e.detail.balance != null && state.me) setBalance(e.detail.balance, true); });
   // logged out from the top bar
   window.addEventListener('oscolderst:auth', function(e){ if(e.detail && !e.detail.loggedIn && state.me && !ls(STORE)) clearUser(); });
 
