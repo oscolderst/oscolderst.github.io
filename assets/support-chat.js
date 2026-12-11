@@ -12,7 +12,7 @@
   var STAFF_NAME = 'OSCOLDERST Support';
   var STORE = 'oscolderst_support', SEEN = 'oscolderst_support_seen';
   var POLL_TICKET = 5000, POLL_LIST = 10000, POLL_CLOSED = 60000;
-  var TOPICS = ['Bonus code', 'Shop / points', 'Bonus Hunt', 'Something else'];
+  var TOPICS = ['Bonus code', 'Casino offer', 'Shop / points', 'Giveaway', 'Something else'];
 
   var demo = /[?&]chatdemo=/.test(location.search);
   if(!demo && (!CONFIG.DISCORD_CLIENT_ID || !CONFIG.API)) return;
@@ -95,9 +95,9 @@
       {id:'t2', title:'Shop / points', status:'closed', created:now - 13*D, msgs:[
         {id:'3', author:'me', text:'My points are not showing in the Shop.', ts:now - 13*D},
         {id:'4', author:'staff', name:'oscolderst', text:'Fixed, try again now!', ts:now - 13*D + 3600000}]},
-      {id:'t3', title:'Bonus Hunt', status:'closed', created:now - 17*D, msgs:[
-        {id:'5', author:'me', text:'When is the next bonus hunt?', ts:now - 17*D},
-        {id:'6', author:'staff', name:'oscolderst', text:'Friday at 21:00!', ts:now - 17*D + 7200000}]}
+      {id:'t3', title:'Giveaway', status:'closed', created:now - 17*D, msgs:[
+        {id:'5', author:'me', text:'I won the giveaway, how do I get my prize?', ts:now - 17*D},
+        {id:'6', author:'staff', name:'oscolderst', text:'Congrats! It was sent to your account 🎉', ts:now - 17*D + 7200000}]}
     ];
     var summary = function(t){
       var last = t.msgs[t.msgs.length - 1], staff = t.msgs.filter(function(m){ return m.author === 'staff'; }).pop();
@@ -294,7 +294,7 @@
     var body = el('div', 'sc-body');
     var w = el('div', 'sc-welcome');
     w.innerHTML =
-      '<div class="sc-hello"><h3>Need help? 👋</h3><p>Questions about a bonus code, the Shop, points or a Bonus Hunt? Open a ticket and the team replies right here.</p></div>' +
+      '<div class="sc-hello"><h3>Need help? 👋</h3><p>Questions about a bonus code, a casino offer, the Shop, points or a giveaway? Open a ticket and the team replies right here.</p></div>' +
       '<ol class="sc-steps">' +
         '<li><span>1</span>Log in with your Discord account</li>' +
         '<li><span>2</span>Open a ticket — only you and the team can see it</li>' +
