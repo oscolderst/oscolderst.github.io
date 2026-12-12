@@ -87,7 +87,11 @@
         if(path.indexOf('/admin/players') === 0) return res({players:demoNames.map(function(n, i){ return {user:n.toLowerCase(), name:n, last:Date.now() - i * 5400e3, bets:120 - i * 10, banned:i === 6}; })});
         if(path.indexOf('/admin/player?') === 0){ var lg = decodeURIComponent(path.split('login=')[1]), nm = demoNames.filter(function(n){ return n.toLowerCase() === lg; })[0] || lg;
           return res({login:lg, name:nm, points:24350, banned:lg === 'gatesfan' ? {reason:'multi-accounting', ts:Date.now() - 2 * 864e5, by:'Demo admin'} : null, daily:{streak:12, best:20, total:2980, claims:40, last_day:dd(0)},
-            totals:{bets:412, wagered:61200, paid:63950}, history:Array.from({length:12}, function(_, i){ var b = 100 + i * 25; return {game:['plinko', 'crash', 'mines', 'blackjack'][i % 4], bet:b, payout:i % 3 ? 0 : b * 3, mult:i % 3 ? 0 : 3, status:'ok', ts:Date.now() - i * 900e3}; })}); }
+            totals:{bets:412, wagered:61200, paid:63950},
+            spending:{games:[{game:'plinko', bets:180, spent:28400, back:30100}, {game:'crash', bets:120, spent:19800, back:21650}, {game:'blackjack', bets:70, spent:9000, back:8300}, {game:'prediction', bets:6, spent:4000, back:3900}],
+              predictionsOpen:500, giveaways:{entered:3, tickets:42, spent:4200, refunded:0, won:1}, daily:{claims:40, got:2980}, admin:{given:500, taken:0, moves:1},
+              shop:{ok:true, count:3, spent:11300, items:[{name:'VIP 1 week', count:2, spent:10000}, {name:'Song request', count:1, spent:1300}], checked:1000}},
+            history:Array.from({length:12}, function(_, i){ var b = 100 + i * 25; return {game:['plinko', 'crash', 'mines', 'blackjack'][i % 4], bet:b, payout:i % 3 ? 0 : b * 3, mult:i % 3 ? 0 : 3, status:'ok', ts:Date.now() - i * 900e3}; })}); }
         if(path.indexOf('/admin/player/') === 0) return res({ok:true, balance:24850});
         if(path === '/admin/giveaways') return res({giveaways:clone(demoGives)});
         if(path.indexOf('/admin/giveaways/entries') === 0) return res({entries:demoNames.map(function(n, i){ return {user:n.toLowerCase(), name:n, ts:Date.now(), tickets:50 - i * 6, spent:(50 - i * 6) * 100}; })});
@@ -720,12 +724,54 @@
               api('POST', '/admin/player/ban', {login:login, reason:banReason.value}).then(function(){ render(); });
             }})])
       ]));
+      if(p.spending) box.appendChild(spendingCard(p.spending));
       box.appendChild(h('div', {class:'adm-card'}, [h('div', {class:'adm-label', text:'Last 30 bets'}),
         table(['When', 'Game', 'Bet', 'Paid', 'Result'], p.history.map(function(b){
           var res = b.status === 'active' ? 'playing' : b.status !== 'ok' ? '⚠ ' + b.status : (b.payout - b.bet >= 0 ? '+' : '') + fmt(b.payout - b.bet);
           return [when(b.ts), GAME_NAMES[b.game] || b.game, fmt(b.bet), fmt(b.payout), res];
         }), 'No bets yet.')]));
     }); });
+  }
+
+  /* where a player's points went */
+  var SPEND_COLORS = {games:'#ffb648', predictions:'#a78bfa', giveaways:'#3ddc84', shop:'#5ab4ff', admin:'#ff8a8a'};
+  function spendingCard(sp){
+    var rows = [], parts = {games:0, predictions:0, giveaways:0, shop:0, admin:0}, out = 0, back = 0;
+    var signed = function(n){ return (n > 0 ? '+' : '') + fmt(n); };
+    var add = function(kind, where, spent, got, details){
+      parts[kind] += spent; out += spent; back += got;
+      rows.push([h('span', {class:'adm-where'}, [h('i', {style:'background:' + SPEND_COLORS[kind]}), where]), spent ? fmt(spent) : '—', got ? fmt(got) : '—',
+                 h('span', {class:got - spent > 0 ? 'adm-up' : got - spent < 0 ? 'adm-down' : 'adm-muted', text:got || spent ? signed(got - spent) : '—'}), details || '']);
+    };
+    sp.games.forEach(function(g){
+      add(g.game === 'prediction' ? 'predictions' : 'games', GAME_NAMES[g.game] || g.game, g.spent || 0, g.back || 0, fmt(g.bets) + (g.game === 'prediction' ? ' predictions' : ' bets'));
+    });
+    if(sp.predictionsOpen) add('predictions', 'Predictions (open)', sp.predictionsOpen, 0, 'waiting for the result');
+    var gw = sp.giveaways;
+    if(gw.entered) add('giveaways', 'Giveaways', gw.spent, gw.refunded, fmt(gw.entered) + ' giveaway' + (gw.entered === 1 ? '' : 's') + (gw.tickets && gw.spent ? ' · ' + fmt(gw.tickets) + ' tickets' : '') +
+      (gw.refunded ? ' · ' + fmt(gw.refunded) + ' refunded' : '') + (gw.won ? ' · 🏆 won ' + gw.won : ''));
+    if(!sp.shop.ok) rows.push([h('span', {class:'adm-where'}, [h('i', {style:'background:' + SPEND_COLORS.shop}), 'Shop']), '?', '—', '—', 'Couldn’t read the StreamElements store right now']);
+    else if(sp.shop.count) add('shop', 'Shop', sp.shop.spent, 0, sp.shop.items.map(function(i){ return i.name + ' ×' + i.count; }).join(', '));
+    if(sp.daily.claims) add('admin', 'Daily reward', 0, sp.daily.got, fmt(sp.daily.claims) + ' claims');
+    if(sp.admin.moves) add('admin', 'Admins', sp.admin.taken, sp.admin.given, fmt(sp.admin.moves) + ' change' + (sp.admin.moves === 1 ? '' : 's') + ' in the Players tab');
+    var net = back - out;
+    var bar = h('div', {class:'adm-spendbar'}), legend = h('div', {class:'adm-legend'});
+    [['games', 'Games'], ['predictions', 'Predictions'], ['giveaways', 'Giveaways'], ['shop', 'Shop'], ['admin', 'Taken by admins']].forEach(function(k){
+      if(!parts[k[0]]) return;
+      var pct = parts[k[0]] / out * 100;
+      bar.appendChild(h('i', {style:'width:' + pct + '%;background:' + SPEND_COLORS[k[0]], title:k[1] + ': ' + fmt(parts[k[0]]) + ' (' + Math.round(pct) + '%)'}));
+      legend.appendChild(h('span', {}, [h('i', {style:'background:' + SPEND_COLORS[k[0]]}), k[1] + ' ' + Math.round(pct) + '%']));
+    });
+    return h('div', {class:'adm-card'}, [
+      h('div', {class:'adm-label', text:'Where the points go'}),
+      h('div', {class:'adm-stats'}, [
+        stat('Points spent', fmt(out)), stat('Points received', fmt(back), 'wins, refunds, daily reward, admins'),
+        stat('Overall', signed(net), null, net >= 0 ? 'is-up' : 'is-down')
+      ]),
+      out ? bar : null, out ? legend : null,
+      table(['Where', 'Spent', 'Got back', 'Result', 'Details'], rows, 'No points spent on the site or in the shop yet.'),
+      h('p', {class:'adm-hint', text:'Counts the games, predictions, giveaways, the daily reward and admin changes on this site, plus the StreamElements shop (last ' + fmt(sp.shop.checked || 0) + ' redemptions). Points earned by watching the stream or used in other chat commands aren’t included.'})
+    ]);
   }
 
   /* ---------- site: banner, theme, socials ---------- */

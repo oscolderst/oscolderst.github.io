@@ -921,6 +921,62 @@ async function currentGiveaway(env, user) {
            winner: g.status === 'drawn' ? g.winner_name : null, won: !!(user && g.status === 'drawn' && g.winner === user.login) };
 }
 
+/* Where a player's points went: games, predictions, giveaways, the StreamElements shop, daily reward, admins. */
+async function playerSpending(env, login) {
+  const [games, pending, gw, won, daily, adminRows, shop] = await Promise.all([
+    env.DB.prepare("SELECT game, COUNT(*) AS bets, SUM(bet) AS spent, SUM(payout) AS back FROM bets WHERE user = ? AND status = 'ok' GROUP BY game ORDER BY spent DESC").bind(login).all(),
+    env.DB.prepare('SELECT COALESCE(SUM(amount), 0) AS a FROM pred_entries WHERE user = ? AND paid = 0').bind(login).first(),
+    env.DB.prepare('SELECT COUNT(*) AS entered, COALESCE(SUM(COALESCE(tickets, 1)), 0) AS tickets, COALESCE(SUM(COALESCE(spent, 0)), 0) AS spent, COALESCE(SUM(CASE WHEN refunded = 1 THEN spent ELSE 0 END), 0) AS refunded FROM giveaway_entries WHERE user = ?').bind(login).first(),
+    env.DB.prepare("SELECT COUNT(*) AS c FROM giveaways WHERE winner = ? AND status = 'drawn'").bind(login).first(),
+    env.DB.prepare('SELECT claims, total FROM daily WHERE user = ?').bind(login).first(),
+    env.DB.prepare("SELECT detail FROM admin_log WHERE action = 'player.points' AND detail LIKE ?").bind('% to ' + login + '%').all(),
+    shopRedemptions(env).catch(() => ({ ok: false, list: [] }))
+  ]);
+  let given = 0, taken = 0, moves = 0;
+  for (const r of adminRows.results) {
+    const m = /^([+-]?\d+) to ([a-z0-9_]+)/.exec(r.detail || '');
+    if (!m || m[2] !== login) continue;
+    const n = Number(m[1]); moves++; if (n > 0) given += n; else taken -= n;
+  }
+  const mine = shop.list.filter(x => x.u === login), items = {};
+  for (const x of mine) { const k = items[x.n] || (items[x.n] = { name: x.n, count: 0, spent: 0 }); k.count++; k.spent += x.c; }
+  return {
+    games: games.results, predictionsOpen: pending ? pending.a : 0,
+    giveaways: { entered: gw ? gw.entered : 0, tickets: gw ? gw.tickets : 0, spent: gw ? gw.spent : 0, refunded: gw ? gw.refunded : 0, won: won ? won.c : 0 },
+    daily: { claims: daily ? daily.claims : 0, got: daily ? daily.total : 0 },
+    admin: { given, taken, moves },
+    shop: { ok: shop.ok, count: mine.length, spent: mine.reduce((a, x) => a + x.c, 0), items: Object.values(items).sort((a, b) => b.spent - a.spent), checked: shop.list.length }
+  };
+}
+/* The channel's StreamElements store redemptions (last 1,000), cached for 5 minutes. */
+async function shopRedemptions(env) {
+  const cached = await kvGet(env, 'se_redemptions');
+  if (cached) return cached;
+  const id = await seChannel(env), H = { Authorization: 'Bearer ' + env.SE_JWT, Accept: 'application/json' };
+  const costs = {};
+  try {
+    const it = await fetch(`${SE}/store/${id}/items`);
+    if (it.ok) { const j = await it.json(); for (const x of (Array.isArray(j) ? j : (j.items || j.docs || []))) if (x && x._id) costs[x._id] = { name: x.name, cost: x.cost }; }
+  } catch (e) {}
+  const list = []; let ok = false;
+  for (let page = 0; page < 10; page++) {
+    const r = await fetch(`${SE}/store/${id}/redemptions?limit=100&offset=${page * 100}`, { headers: H });
+    if (!r.ok) break;
+    ok = true;
+    const j = await r.json(), docs = Array.isArray(j) ? j : (j.docs || j.redemptions || []);
+    for (const d of docs) {
+      const itemId = d.item && typeof d.item === 'object' ? d.item._id : (d.item || d.itemId), meta = costs[itemId] || {};
+      const who = d.redeemer && typeof d.redeemer === 'object' ? (d.redeemer.username || d.redeemer.name) : (d.username || d.redeemer);
+      const cost = d.item && typeof d.item === 'object' && d.item.cost != null ? d.item.cost : (d.cost != null ? d.cost : meta.cost);
+      list.push({ u: String(who || '').toLowerCase(), n: (d.item && d.item.name) || meta.name || 'Item', c: Number(cost) || 0, t: Date.parse(d.createdAt) || 0 });
+    }
+    if (docs.length < 100) break;
+  }
+  const res = { ok, list };
+  if (ok) await kvSet(env, 'se_redemptions', res, 5 * 60000);
+  return res;
+}
+
 /* Cancelled paid giveaway: give the points back, 20 players per call (the admin panel repeats until 0 are left). */
 async function refundGiveaway(env, gid) {
   const rows = (await env.DB.prepare('SELECT user, spent FROM giveaway_entries WHERE gid = ? AND COALESCE(spent, 0) > 0 AND COALESCE(refunded, 0) = 0 LIMIT 20').bind(gid).all()).results;
@@ -1008,7 +1064,8 @@ async function handleAdminExtras(req, env, path, json, limits, admin, body) {
       env.DB.prepare("SELECT game, bet, payout, mult, status, ts FROM bets WHERE user = ? ORDER BY id DESC LIMIT 30").bind(login).all(),
       env.DB.prepare('SELECT name FROM bets WHERE user = ? UNION SELECT name FROM daily WHERE user = ? LIMIT 1').bind(login, login).first()
     ]);
-    return json({ login, name: name ? name.name : login, points, banned: ban || null, daily: daily || null, totals: totals || {}, history: history.results });
+    return json({ login, name: name ? name.name : login, points, banned: ban || null, daily: daily || null, totals: totals || {}, history: history.results,
+                  spending: await playerSpending(env, login) });
   }
   if (path === '/admin/player/points' && req.method === 'POST') {
     const login = String(body.login || '').toLowerCase(), amount = nInt(body.amount, -10000000, 10000000), reason = String(body.reason || '').trim().slice(0, 120);
