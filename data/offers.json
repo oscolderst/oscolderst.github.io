@@ -1,6 +1,65 @@
 {
   "offers": [
     {
+      "id": "leon",
+      "name": "LEON",
+      "image": "/assets/img/leon.webp",
+      "badge": "NEW",
+      "glow": "61,220,132",
+      "tagline": "150% on 3 deposits up to €60,000 + 100 FS",
+      "bigLabel": "Welcome bonus",
+      "big": "150%",
+      "code": "",
+      "rows": [
+        {
+          "icon": "gift",
+          "label": "Welcome package",
+          "value": "Up to €60,000"
+        },
+        {
+          "icon": "layers",
+          "label": "Deposits",
+          "value": "150% on 1st, 2nd and 3rd"
+        },
+        {
+          "icon": "spins",
+          "label": "Free spins",
+          "value": "100"
+        },
+        {
+          "icon": "slot",
+          "label": "Slot",
+          "value": "Gates of Olympus 1000"
+        },
+        {
+          "icon": "repeat",
+          "label": "Wager",
+          "value": "35x"
+        },
+        {
+          "icon": "card",
+          "label": "Min. deposit",
+          "value": "€20"
+        }
+      ],
+      "payments": [
+        "mbway",
+        "visa",
+        "mastercard",
+        "skrill",
+        "neteller",
+        "paysafecard",
+        "btc",
+        "eth",
+        "usdt",
+        "usdc",
+        "ltc"
+      ],
+      "link": "https://influlink.me/oscolderstleon",
+      "extra": null,
+      "fine": "+18 · T&C Apply · New Users Only"
+    },
+    {
       "id": "vira",
       "name": "VIRA",
       "image": "/assets/img/vira.webp",
