@@ -176,7 +176,7 @@
     if(redemptions || !twitchSession()){ done(); return; }
     redemptionWaiters = [done];                    // only the latest form needs the answer
     if(redemptionsBusy) return;
-    var finish = function(list){ redemptionsBusy = false; redemptions = list; var w = redemptionWaiters; redemptionWaiters = []; w.forEach(function(f){ f(); }); };
+    var finish = function(list){ redemptionsBusy = false; redemptions = list.filter(function(r){ return r.status !== 'done'; }); /* delivered ones need no ticket */ var w = redemptionWaiters; redemptionWaiters = []; w.forEach(function(f){ f(); }); };
     if(demo){ finish([{id:'d1', ref:'R-7F3A2C', item:'VIP 1 week', cost:5000, ts:Date.now() - 5 * 60000}, {id:'d2', ref:'R-1B9E40', item:'Song request', cost:300, ts:Date.now() - 6 * 864e5}]); return; }
     redemptionsBusy = true;
     fetch(GAMES_API + '/shop/redemptions', {headers:{Authorization:'Bearer ' + twitchSession()}}).then(function(r){ return r.ok ? r.json() : null; })
@@ -435,7 +435,7 @@
       if(!redemptionChosen && !newRedemption && redemptions[0] && Date.now() - redemptions[0].ts < 2 * 864e5) newRedemption = redemptions[0];
       var list = redemptions.slice(0, 6);
       if(newRedemption && !list.some(function(r){ return r.ref === newRedemption.ref; })) list.unshift(newRedemption);
-      if(!list.length){ redeemBox.appendChild(el('p', 'sc-redeem-hint', 'No shop redemptions found in the last 60 days.')); return; }
+      if(!list.length){ redeemBox.appendChild(el('p', 'sc-redeem-hint', 'No redemptions waiting to be delivered.')); return; }
       list.concat([null]).forEach(function(r){
         var on = r ? !!(newRedemption && newRedemption.ref === r.ref) : !newRedemption;
         var opt = el('button', 'sc-redeem-opt' + (on ? ' is-on' : '')); opt.type = 'button';
