@@ -415,6 +415,21 @@
   .rd-later{margin-top:12px;border:0;background:none;color:var(--muted);font:inherit;font-size:13.5px;text-decoration:underline;cursor:pointer;}
   .rd-later:hover{color:var(--text);}
 
+  /* Shop: confirm a redemption on the site */
+  .shop-confirm-img{display:block;width:100%;max-height:200px;object-fit:cover;border-radius:16px;margin:6px 0 14px;}
+  .shop-confirm-desc{margin:4px 0 0;color:var(--muted);font-size:14px;line-height:1.5;}
+  .shop-confirm-cost{margin:12px 0 0;font-size:15px;color:#d6d6de;}
+  .shop-confirm-cost b{font-size:24px;font-weight:900;color:var(--accent);}
+  .shop-confirm-note{margin:12px 0 14px;color:var(--muted);font-size:13px;line-height:1.5;}
+  .shop-confirm .gw-btn{width:100%;}
+  .shop-field{display:flex;flex-direction:column;gap:5px;margin-top:12px;text-align:left;}
+  .shop-field span{font-size:11.5px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;color:var(--muted);}
+  .shop-field input{padding:11px 13px;border-radius:11px;border:1px solid rgba(255,255,255,.14);background:#0f0f12;color:var(--text);font:inherit;font-size:14px;outline:none;}
+  .shop-field input:focus{border-color:rgba(255,182,72,.55);}
+  .shop-confirm .gw-msg{margin:0 0 10px;}
+  button.shop-redeem{font:inherit;cursor:pointer;border:0;}
+  button.shop-redeem:disabled{cursor:default;}
+
   /* Giveaways page */
   .gwp{padding:26px 0 70px;}
   .gwp-loading{color:var(--muted);}

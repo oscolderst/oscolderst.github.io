@@ -1,5 +1,6 @@
 User-agent: *
 Allow: /
 Disallow: /admin/
+Disallow: /overlay/
 
 Sitemap: https://oscolderst.com/sitemap.xml

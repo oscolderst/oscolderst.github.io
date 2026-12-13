@@ -433,7 +433,7 @@
     gws.src = '/assets/giveaway.js?v=20261211l';
     document.body.appendChild(gws);
     var rds = document.createElement('script');
-    rds.src = '/assets/redeem.js?v=20261213n';
+    rds.src = '/assets/redeem.js?v=20261213p';
     document.body.appendChild(rds);
   }
   // other scripts (giveaway) can start the same Twitch login

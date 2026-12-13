@@ -18,7 +18,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/png" sizes="32x32" href="/assets/img/favicon-32.png?v=3">
 <link rel="icon" type="image/png" sizes="64x64" href="/assets/img/favicon-64.png?v=3">
-<link rel="stylesheet" href="/assets/site.css?v=20261213n">
+<link rel="stylesheet" href="/assets/site.css?v=20261213p">
 <link rel="stylesheet" href="/assets/sidebar.css?v=20261211j">
 <link rel="stylesheet" href="/assets/support-chat.css?v=20261213n">
 </head>
@@ -42,7 +42,7 @@
 <main>
   <article class="legal">
 <h1>Privacy Policy</h1>
-<p class="legal-updated">Last updated: 10 December 2026</p>
+<p class="legal-updated">Last updated: 13 December 2026</p>
 
 <p>This policy explains what data is processed when you visit <strong>oscolderst.com</strong>. In short: the site has no accounts or passwords of its own. Personal data is only processed when you choose to use the support chat or the Games page, and visits are counted with cookieless statistics that do not identify you.</p>
 
@@ -66,7 +66,7 @@
   <li><code>oscolderst_site</code> &mdash; a copy of the site settings (theme, announcement banner, current giveaway) so pages show them straight away.</li>
   <li><code>oscolderst_banner_closed</code> &mdash; only if you close the announcement banner: which banner you closed, so it stays hidden.</li>
   <li><code>oscolderst_gw_popup</code> &mdash; for the current visit only: that the giveaway pop-up was already shown, so it doesn&rsquo;t open on every page.</li>
-  <li><code>oscolderst_shop_pending</code> and <code>oscolderst_shop_seen</code> &mdash; only if you press &ldquo;Redeem&rdquo; in the Shop: when you pressed it and which redemptions you were already told about, so the site can congratulate you once with your redemption number.</li>
+  <li><code>oscolderst_shop_pending</code> and <code>oscolderst_shop_seen</code> &mdash; only if you redeem a subscriber-only item on StreamElements from the Shop: when you pressed it and which redemptions you were already told about, so the site can congratulate you once with your redemption number.</li>
   <li><code>oscolderst_ticket_prefill</code> &mdash; for the current visit only: the redemption to add to your support ticket while you log in with Discord.</li>
   <li><code>oscolderst_support_seen</code> &mdash; only if you use the support chat: the last reply you have seen, so the chat button can show when there is a new one.</li>
 </ul>
@@ -79,11 +79,11 @@
 <p>Some pages load content from other services directly in your browser. When they do, those services receive technical data such as your IP address:</p>
 <ul>
   <li><strong>Twitch</strong> &mdash; clips and their thumbnails (Home and Clips) are requested from Twitch when the page loads. The Twitch video player (Home and Live) only loads after you click &ldquo;Watch stream&rdquo;, and can then set Twitch cookies. See the <a href="https://www.twitch.tv/p/legal/privacy-notice/" target="_blank" rel="noopener">Twitch privacy notice</a>.</li>
-  <li><strong>StreamElements</strong> &mdash; the Shop page loads the channel&rsquo;s store items and their images from StreamElements when it opens. Redeeming an item takes you to StreamElements. See the <a href="https://streamelements.com/privacy-policy" target="_blank" rel="noopener">StreamElements privacy policy</a>.</li>
+  <li><strong>StreamElements</strong> &mdash; the Shop page loads the channel&rsquo;s store items and their images from StreamElements when it opens. Subscriber-only items are redeemed on StreamElements itself. See the <a href="https://streamelements.com/privacy-policy" target="_blank" rel="noopener">StreamElements privacy policy</a>.</li>
   <li><strong>Log in with Twitch</strong> &mdash; on the Shop page you can log in with Twitch to see your channel points. Twitch only tells this site your Twitch username; the login key is cancelled straight after reading it. Your username is then looked up in StreamElements to show your points and rank, and is kept in your browser (<code>oscolderst_twitch_user</code>) until you log out. See the <a href="https://www.twitch.tv/p/legal/privacy-notice/" target="_blank" rel="noopener">Twitch privacy notice</a>.</li>
   <li><strong>Support chat (Discord and Cloudflare)</strong> &mdash; logging in to the support chat takes you to Discord, which tells this site your Discord identity. The login key is used once to read it and is not stored. Messages pass through a small service run on Cloudflare Workers, which stores only a link between your Discord ID and your ticket threads, and are kept on Discord. Images in the chat are loaded from Discord&rsquo;s servers. See the <a href="https://discord.com/privacy" target="_blank" rel="noopener">Discord privacy policy</a> and the <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener">Cloudflare privacy policy</a>.</li>
   <li><strong>Games (Twitch, StreamElements and Cloudflare)</strong> &mdash; logging in on the Games page takes you to Twitch, which tells our games service (run on Cloudflare Workers) your Twitch identity; the login key is cancelled straight after. The service reads and changes your channel points through StreamElements and stores the bet records described above in a Cloudflare database. See the <a href="https://streamelements.com/privacy-policy" target="_blank" rel="noopener">StreamElements privacy policy</a> and the <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener">Cloudflare privacy policy</a>.</li>
-  <li><strong>Shop redemptions</strong> &mdash; when you are logged in with Twitch, our games service reads your own redemptions from the channel&rsquo;s StreamElements store (item, cost, date) to show your redemption number and add it to a support ticket. Nothing is stored about them on our side.</li>
+  <li><strong>Shop redemptions</strong> &mdash; when you redeem an item on the Shop page, our games service (Cloudflare Workers) takes the points from your StreamElements balance and stores the redemption in a Cloudflare database: your Twitch username and display name, the item, its cost, the details you typed in for it (for example a username the item needs), the redemption number, the time and whether it was delivered or refunded. The channel&rsquo;s admins use it to deliver the item. A short alert with your display name, the item and its cost is shown on the stream and posted in the Twitch chat by the StreamElements bot. For subscriber-only items, which are redeemed on StreamElements, the service reads your own redemptions from the channel&rsquo;s StreamElements store (item, cost, date) to show your redemption number and add it to a support ticket.</li>
   <li><strong>Daily reward and giveaways</strong> &mdash; when you claim the daily reward or enter a giveaway, our service on Cloudflare stores your Twitch username with the day you claimed (to count your streak) or your entry (to draw a winner). The winner&rsquo;s Twitch name is shown on the site for 3 days.</li>
   <li><strong>Offer clicks</strong> &mdash; when you press &ldquo;Claim bonus&rdquo; on an offer, our service on Cloudflare adds one to a daily counter for that offer. Only the offer and the day are stored; nothing about you.</li>
   <li><strong>Visit statistics (Cloudflare Web Analytics)</strong> &mdash; each page sends an anonymous page view to Cloudflare so we can see how many people visit and which pages they open. It uses no cookies, stores nothing in your browser and does not identify you or follow you across sites. See the <a href="https://www.cloudflare.com/web-analytics/" target="_blank" rel="noopener">Cloudflare Web Analytics</a> page and the <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener">Cloudflare privacy policy</a>.</li>
@@ -112,7 +112,7 @@
 </footer>
 
 <script src="/assets/age-gate.js?v=20261126"></script>
-<script src="/assets/sidebar.js?v=20261213n"></script>
+<script src="/assets/sidebar.js?v=20261213p"></script>
 <script src="/assets/support-chat.js?v=20261213o"></script>
 
 </body>

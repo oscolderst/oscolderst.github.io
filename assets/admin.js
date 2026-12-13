@@ -54,6 +54,12 @@
   var demoDaily = {base:100, step:10, max:300}, demoOff = ['dice'], demoTheme = 'auto', demoBanner = {on:true, text:'🔴 Stream tonight at 21h — bonus hunt with 50 bonuses!', link:'https://www.twitch.tv/oscolderst', linkText:'Watch', style:'red'};
   var demoGives = [{id:2, title:'Christmas giveaway', prize:'€50 Amazon gift card', status:'open', price:100, entries:84, tickets:1260, collected:126000, created:Date.now() - 3600e3, ends:Date.now() + 5 * 3600e3},
                    {id:1, title:'1K followers giveaway', prize:'10,000 barrotes', status:'drawn', entries:132, created:Date.now() - 9 * 864e5, winner:'luckyluke', winner_name:'LuckyLuke', drawn:Date.now() - 8 * 864e5}];
+  var demoShopSet = {chat:true, chatText:'🎉 {user} redeemed {item} for {cost} {points}!', chatDefault:'🎉 {user} redeemed {item} for {cost} {points}!'}, demoKey = 'k7f2q9x4m1zt';
+  var demoShop = [
+    {id:4, ref:'R-7KQ2MX', user:'luckyluke', name:'LuckyLuke', item:'VIP 1 week', cost:5000, input:null, status:'pending', ts:Date.now() - 12 * 60e3},
+    {id:3, ref:'R-H4ZP9C', user:'spinqueen', name:'spinqueen', item:'Song request', cost:1300, input:[{field:'Song (YouTube link)', value:'https://youtu.be/dQw4w9WgXcQ'}], status:'pending', ts:Date.now() - 50 * 60e3},
+    {id:2, ref:'R-B8WN3T', user:'bonusboy', name:'BonusBoy', item:'€10 casino balance', cost:20000, input:[{field:'Casino username', value:'bonusboy_88'}], status:'done', ts:Date.now() - 26 * 3600e3, done_ts:Date.now() - 20 * 3600e3, done_by:'godtigas'},
+    {id:1, ref:'R-D2YV6R', user:'mrwild', name:'mrwild', item:'VIP 1 week', cost:5000, input:null, status:'refunded', ts:Date.now() - 3 * 864e5, done_ts:Date.now() - 3 * 864e5 + 3600e3, done_by:'godtigas'}];
   var demoData = null, demoPreds = [{id:1, title:'Will tonight’s bonus hunt finish above 100x?', opt_a:'Above 100x', opt_b:'Below 100x', status:'open', winner:null, pools:[42500, 31200], counts:[18, 11], unpaid:0}];
   function demoApi(method, path, body){
     return new Promise(function(res, rej){
@@ -102,6 +108,15 @@
           if(path.slice(-6) === 'cancel'){ gv.status = 'cancelled'; return res({ok:true, refunded:gv.entries, remaining:0}); }
           if(path.slice(-4) === 'hide') gv.hidden = body.hidden === false ? 0 : 1;
           return res({ok:true}); }
+        if(path.indexOf('/admin/shop?') === 0){ var stq = path.split('status=')[1];
+          var cnt = {}; demoShop.forEach(function(x){ cnt[x.status] = (cnt[x.status] || 0) + 1; });
+          return res({redemptions:clone(demoShop.filter(function(x){ return stq === 'all' || x.status === stq; })), counts:Object.keys(cnt).map(function(k){ return {status:k, c:cnt[k]}; }),
+            settings:clone(demoShopSet), overlayKey:demoKey, points:'barrotes'}); }
+        if(/^\/admin\/shop\/(done|undo|refund)$/.test(path)){ var sr = demoShop.filter(function(x){ return x.id === body.id; })[0];
+          sr.status = path.slice(-6) === 'refund' ? 'refunded' : path.slice(-4) === 'done' ? 'done' : 'pending'; sr.done_ts = sr.status === 'pending' ? null : Date.now(); sr.done_by = sr.status === 'pending' ? null : 'Demo admin'; return res({ok:true}); }
+        if(path === '/admin/shop/settings'){ demoShopSet.chat = body.chat; demoShopSet.chatText = body.chatText || demoShopSet.chatDefault; return res({ok:true}); }
+        if(path === '/admin/overlay/test') return res({ok:true});
+        if(path === '/admin/overlay/newkey'){ demoKey = Math.random().toString(36).slice(2, 14); return res({ok:true, key:demoKey}); }
         if(path === '/admin/site') return res({banner:clone(demoBanner), theme:demoTheme, styles:['gold', 'red', 'purple', 'green']});
         if(path === '/admin/site/banner'){ demoBanner = clone(body); return res({ok:true}); }
         if(path === '/admin/site/theme'){ demoTheme = body.theme; return res({ok:true}); }
@@ -142,7 +157,7 @@
     });
   }
 
-  var TABS = [['offers', 'Offers'], ['clicks', 'Clicks'], ['predictions', 'Predictions'], ['giveaways', 'Giveaways'], ['daily', 'Daily reward'],
+  var TABS = [['offers', 'Offers'], ['clicks', 'Clicks'], ['predictions', 'Predictions'], ['giveaways', 'Giveaways'], ['shop', 'Shop'], ['daily', 'Daily reward'],
               ['games', 'Games'], ['players', 'Players'], ['site', 'Site'], ['log', 'Log']];
 
   /* ---------- state ---------- */
@@ -162,7 +177,7 @@
     root.appendChild(bar);
     var body = h('div', {class:'adm-body'});
     root.appendChild(body);
-    ({offers:renderOffers, clicks:renderClicks, predictions:renderPredictions, giveaways:renderGiveaways, daily:renderDaily,
+    ({offers:renderOffers, clicks:renderClicks, predictions:renderPredictions, giveaways:renderGiveaways, shop:renderShop, daily:renderDaily,
       games:renderGames, players:renderPlayers, site:renderSite, log:renderLog}[state.tab] || renderOffers)(body);
   }
 
@@ -571,6 +586,99 @@
     ]);
   }
 
+  /* ---------- shop (redemptions made on the site) ---------- */
+  var SHOP_FILTERS = [['pending', 'To deliver'], ['done', 'Delivered'], ['refunded', 'Refunded'], ['all', 'All']];
+  function renderShop(body){
+    var filter = state.shopFilter || 'pending';
+    loading(body, 'the shop', function(){ return api('GET', '/admin/shop?status=' + filter).then(function(r){
+      var counts = {}; (r.counts || []).forEach(function(c){ counts[c.status] = c.c; });
+      counts.all = (counts.pending || 0) + (counts.done || 0) + (counts.refunded || 0);
+      var list = h('div');
+      body.appendChild(h('div', {class:'adm-card'}, [
+        h('div', {class:'adm-label', text:'Redemptions made on the site'}),
+        h('div', {class:'adm-row'}, SHOP_FILTERS.map(function(f){
+          return h('button', {type:'button', class:'adm-btn ' + (filter === f[0] ? '' : 'adm-btn--ghost'), text:f[1] + ' (' + fmt(counts[f[0]] || 0) + ')', onclick:function(){ state.shopFilter = f[0]; render(); }});
+        })),
+        list,
+        h('p', {class:'adm-hint', text:'The points are taken when the viewer redeems. “Delivered” only marks it as done for you (the viewer sees it in their ticket). “Refund” gives the ' + r.points + ' back. Subscriber-only items are still redeemed on StreamElements and don’t show here.'})
+      ]));
+      if(!r.redemptions.length) list.appendChild(h('p', {class:'adm-muted', text:filter === 'pending' ? 'Nothing to deliver. 🎉' : 'Nothing here yet.'}));
+      r.redemptions.forEach(function(x){ list.appendChild(shopRow(x, r.points)); });
+      body.appendChild(shopChatCard(r.settings));
+      body.appendChild(overlayCard(r.overlayKey));
+    }); });
+  }
+  function shopRow(x, points){
+    var info = h('p', {class:'adm-hint'});
+    var act = function(path, ask){
+      if(ask && !confirm(ask)) return;
+      note(info, 'Working…');
+      api('POST', path, {id:x.id}).then(function(){ render(); }).catch(function(e){ note(info, e.code === 'already_refunded' ? 'Already refunded.' : e.code === 'points_error' ? 'StreamElements did not take the points back. Try again.' : 'Failed (' + (e.code || 'error') + ').', 'err'); });
+    };
+    var tools = [];
+    if(x.status === 'pending') tools.push(h('button', {type:'button', class:'adm-btn', text:'Mark delivered', onclick:function(){ act('/admin/shop/done'); }}));
+    if(x.status === 'done') tools.push(h('button', {type:'button', class:'adm-btn adm-btn--ghost', text:'Back to “to deliver”', onclick:function(){ act('/admin/shop/undo'); }}));
+    if(x.status !== 'refunded') tools.push(h('button', {type:'button', class:'adm-btn adm-btn--danger', text:'Refund', onclick:function(){
+      act('/admin/shop/refund', 'Give ' + fmt(x.cost) + ' ' + points + ' back to ' + (x.name || x.user) + ' and cancel ' + x.ref + ' (' + x.item + ')?'); }}));
+    var label = {pending:'To deliver', done:'Delivered', refunded:'Refunded'}[x.status] || x.status;
+    var pill = {pending:'locked', done:'open', refunded:'cancelled'}[x.status] || '';
+    var meta = [fmt(x.cost) + ' ' + points, 'redeemed ' + when(x.ts) + ' (' + ago(x.ts) + ')'];
+    if(x.done_ts && x.status !== 'pending') meta.push((x.status === 'refunded' ? 'refunded ' : 'delivered ') + when(x.done_ts) + (x.done_by ? ' by ' + x.done_by : ''));
+    return h('div', {class:'adm-card adm-pred adm-shoprow'}, [
+      h('div', {class:'adm-pred-top'}, [h('span', {class:'adm-pill adm-pill--' + pill, text:label}), h('code', {class:'adm-ref', text:'#' + x.ref}), h('b', {text:x.item}), h('span', {class:'adm-muted', text:'—'}), nameLink(x.user, x.name)]),
+      h('p', {class:'adm-muted', style:'margin:0', text:meta.join(' · ')}),
+      x.input && x.input.length ? h('div', {class:'adm-shopinput'}, x.input.map(function(f){ return h('div', {}, [h('span', {text:f.field + ': '}), h('b', {text:f.value})]); })) : null,
+      h('div', {class:'adm-row'}, tools), info
+    ]);
+  }
+  function shopChatCard(st){
+    var on = h('input', {type:'checkbox', checked:st.chat}), text = h('input', {type:'text', value:st.chatText, maxlength:300});
+    var prev = h('p', {class:'adm-preview-line'}), msg = h('p', {class:'adm-hint'});
+    var upd = function(){ prev.textContent = 'Preview: ' + (text.value.trim() || st.chatDefault).replace(/\{user\}/g, 'LuckyLuke').replace(/\{item\}/g, 'VIP 1 week').replace(/\{cost\}/g, '5,000').replace(/\{points\}/g, 'barrotes'); };
+    text.addEventListener('input', upd); upd();
+    return h('div', {class:'adm-card'}, [
+      h('div', {class:'adm-label', text:'Twitch chat message'}),
+      h('label', {class:'adm-toggle adm-toggle--big'}, [on, h('span', {text:'Post in the Twitch chat (StreamElements bot) when someone redeems on the site'})]),
+      field('Message', text, 'Use {user}, {item}, {cost} and {points}. Leave it empty for the default.'),
+      prev,
+      h('div', {class:'adm-row'}, [
+        h('button', {type:'button', class:'adm-btn', text:'Save', onclick:function(){
+          api('POST', '/admin/shop/settings', {chat:on.checked, chatText:text.value}).then(function(){ note(msg, 'Saved.', 'ok'); }).catch(function(){ note(msg, 'Could not save.', 'err'); });
+        }}),
+        h('button', {type:'button', class:'adm-btn adm-btn--ghost', text:'Use the default text', onclick:function(){ text.value = st.chatDefault; upd(); }})
+      ]),
+      msg
+    ]);
+  }
+  function overlayCard(key){
+    var url = 'https://oscolderst.com/overlay/?key=' + key;
+    var link = h('input', {type:'text', value:url, readonly:true, class:'adm-mono', onfocus:function(e){ e.target.select(); }}), msg = h('p', {class:'adm-hint'});
+    return h('div', {class:'adm-card'}, [
+      h('div', {class:'adm-label', text:'Stream alert (OBS)'}),
+      h('p', {class:'adm-muted', style:'margin:0 0 10px', text:'Shows an animated alert with a sound on the stream when someone redeems on the site.'}),
+      h('div', {class:'adm-row adm-copyrow'}, [link, h('button', {type:'button', class:'adm-btn', text:'Copy link', onclick:function(){
+        (navigator.clipboard ? navigator.clipboard.writeText(link.value) : Promise.reject()).then(function(){ note(msg, 'Copied. Paste it in OBS.', 'ok'); }, function(){ link.select(); note(msg, 'Press Ctrl+C to copy.'); });
+      }})]),
+      h('ol', {class:'adm-steps'}, [
+        h('li', {text:'In OBS: Sources → + → Browser.'}),
+        h('li', {text:'Paste the link in URL. Width 800, height 300.'}),
+        h('li', {text:'Tick “Control audio via OBS” if you want the sound in the stream mix.'}),
+        h('li', {text:'Press “Send a test alert” below to check it.'})
+      ]),
+      h('p', {class:'adm-hint', text:'Optional: add &duration=10 to the link to keep each alert on screen longer (seconds), or &sound=0 to mute it. Keep the link private: anyone with it can see the alerts.'}),
+      h('div', {class:'adm-row'}, [
+        h('button', {type:'button', class:'adm-btn', text:'Send a test alert', onclick:function(){
+          api('POST', '/admin/overlay/test').then(function(){ note(msg, 'Sent. It shows up in OBS within a few seconds.', 'ok'); }).catch(function(){ note(msg, 'Could not send it.', 'err'); });
+        }}),
+        h('button', {type:'button', class:'adm-btn adm-btn--ghost', text:'Make a new link', onclick:function(){
+          if(!confirm('Make a new link? The old one stops working, so you have to paste the new one in OBS.')) return;
+          api('POST', '/admin/overlay/newkey').then(function(r){ link.value = 'https://oscolderst.com/overlay/?key=' + r.key; note(msg, 'New link ready. Update it in OBS.', 'ok'); }).catch(function(){ note(msg, 'Could not make a new link.', 'err'); });
+        }})
+      ]),
+      msg
+    ]);
+  }
+
   /* ---------- daily reward ---------- */
   function renderDaily(body){
     loading(body, 'the daily reward', function(){ return api('GET', '/admin/daily').then(function(r){
@@ -863,7 +971,8 @@
   var LOG_NAMES = {'offers.save':'Saved offers', 'offers.image':'Uploaded image', 'prediction.create':'Opened prediction', 'prediction.lock':'Locked prediction', 'prediction.resolve':'Resolved prediction',
     'prediction.cancel':'Cancelled prediction', 'giveaway.create':'Started giveaway', 'giveaway.close':'Closed giveaway', 'giveaway.draw':'Drew winner', 'giveaway.redraw':'Re-drew winner', 'giveaway.cancel':'Cancelled giveaway', 'giveaway.hide':'Removed giveaway from site', 'giveaway.show':'Showed giveaway again',
     'daily.save':'Changed daily reward', 'daily.reset':'Reset daily reward', 'games.save':'Changed games', 'player.points':'Moved points', 'player.ban':'Banned player', 'player.unban':'Unbanned player',
-    'banner.on':'Banner on', 'banner.off':'Banner off', 'theme':'Changed theme', 'socials.save':'Saved social links'};
+    'banner.on':'Banner on', 'banner.off':'Banner off', 'theme':'Changed theme', 'socials.save':'Saved social links',
+    'shop.done':'Delivered shop item', 'shop.undo':'Shop item back to pending', 'shop.refund':'Refunded shop item', 'shop.settings':'Changed shop chat message', 'overlay.newkey':'New OBS alert link'};
   function renderLog(body){
     loading(body, 'the log', function(){ return api('GET', '/admin/log').then(function(r){
       body.appendChild(h('div', {class:'adm-card'}, [h('div', {class:'adm-label', text:'Last 200 changes'}),

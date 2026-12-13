@@ -565,6 +565,10 @@ async function setupExtras(env) {
     env.DB.prepare('CREATE TABLE IF NOT EXISTS giveaway_entries (gid INTEGER, user TEXT, name TEXT, ts INTEGER, PRIMARY KEY (gid, user))'),
     env.DB.prepare('CREATE TABLE IF NOT EXISTS admin_log (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, admin TEXT, action TEXT, detail TEXT)')
   ]);
+  await env.DB.batch([
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS shop_redemptions (id INTEGER PRIMARY KEY AUTOINCREMENT, ref TEXT UNIQUE, user TEXT, name TEXT, item_id TEXT, item TEXT, cost INTEGER, input TEXT, status TEXT, ts INTEGER, done_ts INTEGER, done_by TEXT)"),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS alerts (id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT, data TEXT, ts INTEGER)')
+  ]);
   // added later: giveaways can be removed from the site (kept in the admin panel)
   await env.DB.prepare('ALTER TABLE giveaways ADD COLUMN hidden INTEGER DEFAULT 0').run().catch(() => {});
   // added later: paid giveaways (price in points per ticket; 0 = free, one entry each)
@@ -621,6 +625,24 @@ async function handleExtras(req, env, path, json, limits) {
   if (path === '/giveaway' && req.method === 'GET') {
     const user = await verify(env, req.headers.get('Authorization'));
     return json({ giveaway: await currentGiveaway(env, user) });
+  }
+
+  /* ---- site shop: the StreamElements store items, with stock left ---- */
+  if (path === '/shop/items' && req.method === 'GET') {
+    const items = await shopItems(env);
+    for (const it of items) it.left = await itemLeft(env, it);
+    return json({ items, points: await pointsName(env) });
+  }
+
+  /* ---- OBS overlay: new alerts (redemptions…) for the browser source; needs the overlay key ---- */
+  if (path === '/overlay/events' && req.method === 'GET') {
+    const q = new URL(req.url).searchParams, key = (SETTINGS.v.overlay || {}).key;
+    if (!key || q.get('key') !== key) return json({ error: 'bad_key' }, 403);
+    const after = Number(q.get('after')) || 0;
+    const last = await env.DB.prepare('SELECT COALESCE(MAX(id), 0) AS m FROM alerts').first();
+    if (!after) return json({ last: last.m, events: [] });           // first call: start from now, don't replay old alerts
+    const rows = (await env.DB.prepare('SELECT id, type, data, ts FROM alerts WHERE id > ? ORDER BY id LIMIT 10').bind(after).all()).results;
+    return json({ last: last.m, events: rows.map(r => ({ id: r.id, type: r.type, ts: r.ts, ...JSON.parse(r.data || '{}') })) });
   }
 
   /* ---- Giveaways page: the current one and past winners ---- */
@@ -752,9 +774,41 @@ async function handlePlayerExtras(req, env, path, json, limits, user) {
   if (path === '/shop/redemptions' && req.method === 'GET') {
     const shop = await shopRedemptions(env, 20000).catch(() => ({ ok: false, list: [] }));
     const since = Date.now() - 60 * 864e5;
-    const mine = shop.list.filter(x => x.u === user.login && (!x.t || x.t > since)).sort((a, b) => b.t - a.t).slice(0, 20)
+    const onSE = shop.list.filter(x => x.u === user.login && (!x.t || x.t > since))
       .map(x => ({ id: x.id, ref: redemptionRef(x), item: x.n, cost: x.c, ts: x.t }));
-    return json({ ok: shop.ok, redemptions: mine });
+    const onSite = (await env.DB.prepare("SELECT id, ref, item, cost, ts, status FROM shop_redemptions WHERE user = ? AND ts > ? AND status != 'refunded' ORDER BY id DESC LIMIT 20").bind(user.login, since).all()).results
+      .map(x => ({ id: 'site-' + x.id, ref: x.ref, item: x.item, cost: x.cost, ts: x.ts, site: true, status: x.status }));
+    return json({ ok: shop.ok, redemptions: onSite.concat(onSE).sort((a, b) => b.ts - a.ts).slice(0, 20) });
+  }
+
+  /* ---- redeem a shop item on the site: points are taken through StreamElements, the team delivers it ---- */
+  if (path === '/shop/redeem' && req.method === 'POST') {
+    const body = await req.json().catch(() => ({}));
+    const it = (await shopItems(env)).find(x => x.id === String(body.item || ''));
+    if (!it) return json({ error: 'item_not_found' }, 404);
+    if (it.subs) return json({ error: 'subs_only' }, 403);
+    const input = it.input.map((f, i) => String((Array.isArray(body.input) ? body.input[i] : '') || '').trim().slice(0, 300));
+    if (input.some(v => !v)) return json({ error: 'input_required', fields: it.input }, 400);
+    if (!(await lock(env, user.login))) return json({ error: 'busy' }, 429);
+    try {
+      const left = await itemLeft(env, it);
+      if (left !== null && left <= 0) return json({ error: 'sold_out' }, 409);
+      const balance = await getPoints(env, user.login);
+      if (balance < it.cost) return json({ error: 'not_enough_points', balance, cost: it.cost }, 403);
+      const debit = await addPoints(env, user.login, -it.cost);
+      if (!debit.ok) return json({ error: 'points_error' }, 502);
+      let ref = '', now = Date.now();
+      for (let i = 0; i < 5 && !ref; i++) {
+        const r = newRef();
+        const w = await env.DB.prepare("INSERT OR IGNORE INTO shop_redemptions (ref, user, name, item_id, item, cost, input, status, ts) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)")
+          .bind(r, user.login, user.name, it.id, it.name, it.cost, it.input.length ? JSON.stringify(it.input.map((f, k) => ({ field: f, value: input[k] }))) : null, now).run();
+        if (w.meta.changes === 1) ref = r;
+      }
+      const points = await pointsName(env);
+      await env.DB.prepare('INSERT INTO alerts (type, data, ts) VALUES (?, ?, ?)').bind('redeem', JSON.stringify({ user: user.name, item: it.name, cost: it.cost, image: it.thumb, points }), now).run();
+      await shopChat(env, user.name, it, points).catch(() => {});
+      return json({ redemption: { ref, item: it.name, cost: it.cost, ts: now, site: true, status: 'pending' }, balance: debit.balance });
+    } finally { await unlock(env, user.login); }
   }
   if (path === '/giveaway/enter' && req.method === 'POST') {
     const body = await req.json().catch(() => ({}));
@@ -903,7 +957,7 @@ function applyGameSettings(limits, g) {
   if (Array.isArray(g.disabled)) limits.disabled = g.disabled.filter(x => GAME_IDS.includes(x));
 }
 /* Blocks banned players and games turned off in the admin panel, before any points move. */
-const GATED = { '/play': 'body', '/blackjack/deal': 'blackjack', '/mines/start': 'mines', '/crash/start': 'crash', '/predictions/bet': null, '/daily/claim': null, '/giveaway/enter': null };
+const GATED = { '/play': 'body', '/blackjack/deal': 'blackjack', '/mines/start': 'mines', '/crash/start': 'crash', '/predictions/bet': null, '/daily/claim': null, '/giveaway/enter': null, '/shop/redeem': null };
 async function playerGate(req, env, path, limits, user) {
   if (req.method !== 'POST' || !(path in GATED)) return null;
   if (await env.DB.prepare('SELECT 1 FROM bans WHERE user = ?').bind(user.login).first()) return { error: 'banned' };
@@ -946,7 +1000,8 @@ async function playerSpending(env, login) {
     if (!m || m[2] !== login) continue;
     const n = Number(m[1]); moves++; if (n > 0) given += n; else taken -= n;
   }
-  const mine = shop.list.filter(x => x.u === login), items = {};
+  const site = (await env.DB.prepare("SELECT item AS n, cost AS c FROM shop_redemptions WHERE user = ? AND status != 'refunded'").bind(login).all()).results;
+  const mine = shop.list.filter(x => x.u === login).concat(site), items = {};
   for (const x of mine) { const k = items[x.n] || (items[x.n] = { name: x.n, count: 0, spent: 0 }); k.count++; k.spent += x.c; }
   return {
     games: games.results, predictionsOpen: pending ? pending.a : 0,
@@ -985,6 +1040,56 @@ async function shopRedemptions(env, maxAgeMs) {
   return res;
 }
 
+/* ---------- site shop helpers ---------- */
+async function shopItems(env) {
+  const cached = await kvGet(env, 'se_items');
+  if (cached) return cached;
+  const id = await seChannel(env);
+  const r = await fetch(`${SE}/store/${id}/items`);
+  if (!r.ok) throw stepErr('streamelements', 'Could not read the store (HTTP ' + r.status + ')');
+  const j = await r.json();
+  const items = (Array.isArray(j) ? j : (j.items || j.docs || [])).filter(i => i && i._id && i.enabled !== false).map(i => {
+    const g = i.alert && i.alert.graphics, q = i.quantity || {};
+    return {
+      id: String(i._id), name: String(i.name || 'Item'), description: String(i.description || ''), cost: Math.max(0, Math.floor(Number(i.cost) || 0)),
+      subs: !!i.subscriberOnly, featured: !!i.featured,
+      thumb: typeof i.thumbnail === 'string' && i.thumbnail ? i.thumbnail : (g && g.type !== 'video' && typeof g.src === 'string' ? g.src : ''),
+      total: typeof q.total === 'number' ? q.total : -1, current: typeof q.current === 'number' ? q.current : null, updated: Date.parse(i.updatedAt) || 0,
+      input: (Array.isArray(i.userInput) ? i.userInput : []).map(f => String(typeof f === 'object' && f ? (f.name || f.label || f.title || 'Info') : f)).filter(Boolean).slice(0, 3)
+    };
+  });
+  await kvSet(env, 'se_items', items, 60000);
+  return items;
+}
+/* Stock left for limited items: StreamElements' count, minus what was redeemed on the site since the item was last edited there. */
+async function itemLeft(env, it) {
+  if (!(it.total >= 0)) return null;
+  const base = it.current != null ? it.current : it.total;
+  const used = await env.DB.prepare("SELECT COUNT(*) AS c FROM shop_redemptions WHERE item_id = ? AND status != 'refunded' AND ts > ?").bind(it.id, it.updated || 0).first();
+  return Math.max(0, base - (used ? used.c : 0));
+}
+async function pointsName(env) {
+  let n = await kvGet(env, 'se_points_name');
+  if (n) return n;
+  try { const r = await fetch(`${SE}/loyalty/${await seChannel(env)}`); if (r.ok) { const d = await r.json(); n = (d.loyalty && d.loyalty.name) || d.name; } } catch (e) {}
+  n = n || 'points';
+  await kvSet(env, 'se_points_name', n, 3600e3);
+  return n;
+}
+function newRef() {
+  const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', b = new Uint8Array(6);
+  crypto.getRandomValues(b);
+  return 'R-' + Array.from(b, x => abc[x % abc.length]).join('');
+}
+const SHOP_CHAT_DEFAULT = '🎉 {user} redeemed {item} for {cost} {points}!';
+/* "x redeemed y" in the Twitch chat, through the StreamElements bot (on unless turned off in the admin panel). */
+async function shopChat(env, user, it, points) {
+  const st = SETTINGS.v.shop || {};
+  if (st.chat === false) return;
+  const msg = String(st.chatText || SHOP_CHAT_DEFAULT).replace(/\{user\}/g, user).replace(/\{item\}/g, it.name).replace(/\{cost\}/g, it.cost.toLocaleString('en-US')).replace(/\{points\}/g, points).slice(0, 450);
+  await fetch(`${SE}/bot/${await seChannel(env)}/say`, { method: 'POST', headers: { Authorization: 'Bearer ' + env.SE_JWT, 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ message: msg }) });
+}
+
 /* Short number for a shop redemption, e.g. R-7F3A2C (from the StreamElements id). */
 function redemptionRef(x) {
   const src = x.id ? x.id.replace(/[^a-z0-9]/gi, '') : (x.t || 0).toString(36);
@@ -1008,6 +1113,12 @@ const SOCIALS_PATH = 'data/socials.json';
 const SOCIAL_NETWORKS = ['twitch', 'youtube', 'instagram', 'discord', 'tiktok', 'x', 'telegram', 'kick'];
 const BANNER_STYLES = ['gold', 'red', 'purple', 'green'];
 const LOGIN_RE = /^[a-z0-9_]{2,25}$/;
+function randomKey() { const b = new Uint8Array(12); crypto.getRandomValues(b); return Array.from(b, x => x.toString(16).padStart(2, '0')).join(''); }
+async function overlayKey(env, admin) {
+  if (SETTINGS.v.overlay && SETTINGS.v.overlay.key) return SETTINGS.v.overlay.key;
+  await saveSetting(env, 'overlay', { key: randomKey() }, admin);
+  return SETTINGS.v.overlay.key;
+}
 const nInt = (v, lo, hi) => { const n = Number(v); return Number.isInteger(n) && n >= lo && n <= hi ? n : null; };
 async function handleAdminExtras(req, env, path, json, limits, admin, body) {
   const q = new URL(req.url).searchParams;
@@ -1156,6 +1267,50 @@ async function handleAdminExtras(req, env, path, json, limits, admin, body) {
       if (g.status !== 'cancelled') return json({ error: 'not_cancelled' }, 409);
       return json({ ok: true, ...(await refundGiveaway(env, g.id)) });
     }
+  }
+
+  /* shop: redemptions made on the site, chat message, OBS overlay */
+  if (path === '/admin/shop' && req.method === 'GET') {
+    const status = q.get('status') || 'pending';
+    const rows = (await (status === 'all'
+      ? env.DB.prepare('SELECT * FROM shop_redemptions ORDER BY id DESC LIMIT 150')
+      : env.DB.prepare('SELECT * FROM shop_redemptions WHERE status = ? ORDER BY id DESC LIMIT 150').bind(status)).all()).results;
+    const counts = (await env.DB.prepare('SELECT status, COUNT(*) AS c FROM shop_redemptions GROUP BY status').all()).results;
+    const st = SETTINGS.v.shop || {};
+    return json({ redemptions: rows.map(r => ({ ...r, input: r.input ? JSON.parse(r.input) : null })), counts,
+                  settings: { chat: st.chat !== false, chatText: st.chatText || SHOP_CHAT_DEFAULT, chatDefault: SHOP_CHAT_DEFAULT },
+                  overlayKey: await overlayKey(env, admin), points: await pointsName(env) });
+  }
+  if ((path === '/admin/shop/done' || path === '/admin/shop/undo' || path === '/admin/shop/refund') && req.method === 'POST') {
+    const r = await env.DB.prepare('SELECT * FROM shop_redemptions WHERE id = ?').bind(nInt(body.id, 1, 1e12)).first();
+    if (!r) return json({ error: 'not_found' }, 404);
+    if (r.status === 'refunded') return json({ error: 'already_refunded' }, 409);
+    if (path.endsWith('/refund')) {
+      const back = await addPoints(env, r.user, r.cost);
+      if (!back.ok) return json({ error: 'points_error' }, 502);
+      await env.DB.prepare("UPDATE shop_redemptions SET status = 'refunded', done_ts = ?, done_by = ? WHERE id = ?").bind(Date.now(), admin.name, r.id).run();
+      await logAdmin(env, admin, 'shop.refund', r.ref + ' — ' + r.item + ' (' + r.cost + ' back to ' + r.user + ')');
+    } else {
+      const done = path.endsWith('/done');
+      await env.DB.prepare('UPDATE shop_redemptions SET status = ?, done_ts = ?, done_by = ? WHERE id = ?').bind(done ? 'done' : 'pending', done ? Date.now() : null, done ? admin.name : null, r.id).run();
+      await logAdmin(env, admin, done ? 'shop.done' : 'shop.undo', r.ref + ' — ' + r.item + ' for ' + r.user);
+    }
+    return json({ ok: true });
+  }
+  if (path === '/admin/shop/settings' && req.method === 'POST') {
+    const chatText = String(body.chatText || '').trim().slice(0, 300) || SHOP_CHAT_DEFAULT;
+    await saveSetting(env, 'shop', { chat: !!body.chat, chatText }, admin);
+    await logAdmin(env, admin, 'shop.settings', (body.chat ? 'chat message on: ' : 'chat message off') + (body.chat ? chatText : ''));
+    return json({ ok: true });
+  }
+  if (path === '/admin/overlay/test' && req.method === 'POST') {
+    await env.DB.prepare('INSERT INTO alerts (type, data, ts) VALUES (?, ?, ?)').bind('redeem', JSON.stringify({ user: admin.name, item: 'Test alert', cost: 1000, image: '', points: await pointsName(env), test: true }), Date.now()).run();
+    return json({ ok: true });
+  }
+  if (path === '/admin/overlay/newkey' && req.method === 'POST') {
+    await saveSetting(env, 'overlay', { key: randomKey() }, admin);
+    await logAdmin(env, admin, 'overlay.newkey', 'the old OBS link stops working');
+    return json({ ok: true, key: SETTINGS.v.overlay.key });
   }
 
   /* site: banner, theme, socials */

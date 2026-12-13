@@ -1,6 +1,8 @@
 // Shop page: the channel's StreamElements loyalty store, plus "your points".
-// Store items load in the visitor's browser from the public StreamElements API;
-// redeeming needs a StreamElements login, so each item opens the store there.
+// Items come from the StreamElements store through our games Worker (with the stock left).
+// Redeeming happens HERE: the visitor (logged in with Twitch) confirms, the Worker takes the points
+// through StreamElements and gives a redemption number; the team delivers it through a support ticket.
+// Subscriber-only items still open the StreamElements store (the site can't check subs yet).
 // "Your points": the visitor logs in with Twitch (implicit OAuth, no server),
 // we read their Twitch username from the token, revoke the token straight away,
 // and look the username up in the public StreamElements points API. Only the
@@ -13,6 +15,7 @@
   // Must match the OAuth Redirect URL registered for the app on dev.twitch.tv.
   var REDIRECT_URI = 'https://oscolderst.com/shop/';
   var USER_KEY = 'oscolderst_twitch_user';
+  var GAMES_API = 'https://oscolderst-games.oscolderst.workers.dev';
   var STATE_KEY = 'oscolderst_twitch_state';
 
   var grid = document.getElementById('shopGrid');
@@ -74,6 +77,7 @@
   }
 
   function thumb(item){
+    if(typeof item.thumb === 'string') return item.thumb;
     if(typeof item.thumbnail === 'string' && item.thumbnail) return item.thumbnail;
     var g = item.alert && item.alert.graphics;
     if(g && typeof g.src === 'string' && g.type !== 'video') return g.src;
@@ -82,6 +86,7 @@
 
   // quantity.total is -1 (or missing) for unlimited items; current is what is left.
   function stock(item){
+    if('left' in item) return item.left == null ? null : item.left;
     var q = item.quantity;
     if(!q || typeof q.total !== 'number' || q.total < 0) return null;
     return typeof q.current === 'number' ? q.current : q.total;
@@ -105,7 +110,7 @@
     }
     var tags = el('div', 'shop-tags');
     if(item.featured) tags.appendChild(el('span', 'shop-tag is-featured', 'Featured'));
-    if(item.subscriberOnly) tags.appendChild(el('span', 'shop-tag', 'Subs only'));
+    if(item.subscriberOnly || item.subs) tags.appendChild(el('span', 'shop-tag', 'Subs only'));
     if(soldOut) tags.appendChild(el('span', 'shop-tag is-out', 'Sold out'));
     else if(left !== null) tags.appendChild(el('span', 'shop-tag', left + ' left'));
     if(tags.children.length) media.appendChild(tags);
@@ -117,14 +122,18 @@
 
     var foot = el('div', 'shop-foot');
     foot.appendChild(el('span', 'shop-cost', fmt(item.cost) + ' ' + unit));
-    var a = el('a', 'shop-redeem', soldOut ? 'Sold out' : 'Redeem');
-    a.href = STORE_URL; a.target = '_blank'; a.rel = 'noopener';
-    if(soldOut) a.setAttribute('aria-disabled', 'true');
-    // remember the click: when the visitor comes back, the site congratulates them with the redemption number
-    else a.addEventListener('click', function(){
-      try{ localStorage.setItem('oscolderst_shop_pending', String(Date.now())); }catch(e){}
-      try{ window.dispatchEvent(new CustomEvent('oscolderst:shop-pending')); }catch(e){}
-    });
+    var onSite = item.id && !item.subs && !item.subscriberOnly;
+    var a = el(onSite ? 'button' : 'a', 'shop-redeem', soldOut ? 'Sold out' : onSite ? 'Redeem' : 'Redeem on StreamElements');
+    if(soldOut){ a.setAttribute('aria-disabled', 'true'); if(onSite) a.disabled = true; }
+    if(onSite){ a.type = 'button'; if(!soldOut) a.addEventListener('click', function(){ openRedeem(item, unit); }); }
+    else {
+      a.href = STORE_URL; a.target = '_blank'; a.rel = 'noopener';
+      // remember the click: when the visitor comes back, the site congratulates them with the redemption number
+      if(!soldOut) a.addEventListener('click', function(){
+        try{ localStorage.setItem('oscolderst_shop_pending', String(Date.now())); }catch(e){}
+        try{ window.dispatchEvent(new CustomEvent('oscolderst:shop-pending')); }catch(e){}
+      });
+    }
     foot.appendChild(a);
     body.appendChild(foot);
 
@@ -134,8 +143,11 @@
 
   showStatus('Loading the shop…', false);
 
-  channelId
-    .then(function(id){ return Promise.all([getJSON(API + '/store/' + id + '/items'), pointsName]); })
+  function loadItems(){
+    return getJSON(GAMES_API + '/shop/items').then(function(d){ return [d.items, d.points || 'points']; })
+      .catch(function(){ return channelId.then(function(id){ return Promise.all([getJSON(API + '/store/' + id + '/items'), pointsName]); }); });
+  }
+  function drawItems(){ return loadItems()
     .then(function(res){
       var list = Array.isArray(res[0]) ? res[0] : (res[0] && res[0].items) || [];
       var items = list.filter(function(i){ return i && i.enabled !== false; });
@@ -149,7 +161,74 @@
     })
     .catch(function(){
       showStatus('Couldn’t load the shop right now.', true);
-    });
+    }); }
+  drawItems();
+
+  /* ---------------- redeem on the site ---------------- */
+  function gamesSession(){ try{ var a = JSON.parse(localStorage.getItem('oscolderst_games') || 'null'); return a && a.session; }catch(e){ return null; } }
+  var modal = null;
+  function closeRedeem(){ if(!modal) return; var m = modal; modal = null; m.classList.remove('is-open'); setTimeout(function(){ m.remove(); }, 200); document.removeEventListener('keydown', escKey); }
+  function escKey(e){ if(e.key === 'Escape') closeRedeem(); }
+  var ERR = {
+    sold_out:'Sorry, this item just sold out.', subs_only:'This item is for subscribers only.', banned:'Your account can’t redeem right now. If you think this is a mistake, open a support ticket.',
+    busy:'Still processing your last redemption, try again in a second.', points_error:'Couldn’t reach StreamElements, no points were taken. Try again.', item_not_found:'This item isn’t available any more.'
+  };
+  function openRedeem(item, unit){
+    closeRedeem();
+    modal = el('div', 'gwm-modal shop-modal');
+    var card = el('div', 'gwm-card shop-confirm'); card.setAttribute('role', 'dialog'); card.setAttribute('aria-modal', 'true'); card.setAttribute('aria-label', 'Redeem ' + item.name);
+    var x = el('button', 'gwm-x'); x.type = 'button'; x.setAttribute('aria-label', 'Close'); x.innerHTML = '&times;'; x.addEventListener('click', closeRedeem);
+    card.appendChild(x);
+    var src = thumb(item);
+    if(src){ var im = el('img', 'shop-confirm-img'); im.src = src; im.alt = ''; card.appendChild(im); } else card.appendChild(el('div', 'gw-gift gwm-gift', '🛍️'));
+    card.appendChild(el('h2', 'gwm-title', item.name));
+    if(item.description) card.appendChild(el('p', 'shop-confirm-desc', item.description));
+    var cost = el('p', 'shop-confirm-cost'); cost.appendChild(el('b', null, fmt(item.cost))); cost.appendChild(document.createTextNode(' ' + unit)); card.appendChild(cost);
+    var msg = el('p', 'gw-msg'); msg.hidden = true;
+    if(!gamesSession()){
+      card.appendChild(el('p', 'shop-confirm-note', 'Log in with Twitch to redeem with your ' + unit + '.'));
+      var lg = el('button', 'gw-btn is-login', 'Log in with Twitch'); lg.type = 'button';
+      lg.addEventListener('click', function(){ closeRedeem(); if(window.OSC_LOGIN) window.OSC_LOGIN(); });
+      card.appendChild(lg);
+    } else {
+      var inputs = (item.input || []).map(function(f){
+        var w = el('label', 'shop-field'); w.appendChild(el('span', null, f));
+        var i = el('input'); i.type = 'text'; i.maxLength = 300; i.placeholder = f; w.appendChild(i); card.appendChild(w); return i;
+      });
+      card.appendChild(el('p', 'shop-confirm-note', 'The ' + unit + ' are taken straight away. You get a redemption number and the team delivers it through a support ticket.'));
+      var go = el('button', 'gw-btn', 'Redeem for ' + fmt(item.cost) + ' ' + unit); go.type = 'button';
+      card.appendChild(msg); card.appendChild(go);
+      go.addEventListener('click', function(){
+        var vals = inputs.map(function(i){ return i.value.trim(); });
+        if(vals.some(function(v){ return !v; })){ msg.textContent = 'Please fill in: ' + item.input.join(', ') + '.'; msg.hidden = false; return; }
+        go.disabled = true; go.textContent = 'Redeeming…'; msg.hidden = true;
+        fetch(GAMES_API + '/shop/redeem', {method:'POST', headers:{'Content-Type':'application/json', Authorization:'Bearer ' + gamesSession()}, body:JSON.stringify({item:item.id, input:vals})})
+          .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(d){ d._status = r.status; return d; }); })
+          .then(function(d){
+            if(d._status === 200 && d.redemption){
+              closeRedeem();
+              try{ window.dispatchEvent(new CustomEvent('oscolderst:points', {detail:{balance:d.balance}})); }catch(e){}
+              if(window.OSC_REDEEM_SHOW) window.OSC_REDEEM_SHOW([d.redemption]);
+              drawItems();
+              return;
+            }
+            if(d._status === 401){ try{ localStorage.removeItem('oscolderst_games'); }catch(e){} closeRedeem(); if(window.OSC_LOGIN) window.OSC_LOGIN(); return; }
+            msg.textContent = d.error === 'not_enough_points' ? 'Not enough ' + unit + ': you need ' + fmt(item.cost) + ' and you have ' + fmt(d.balance) + '.' :
+              d.error === 'input_required' ? 'Please fill in: ' + (d.fields || []).join(', ') + '.' : ERR[d.error] || 'Something went wrong, try again.';
+            msg.hidden = false; go.disabled = false; go.textContent = 'Redeem for ' + fmt(item.cost) + ' ' + unit;
+            if(d.error === 'sold_out') drawItems();
+          })
+          .catch(function(){ msg.textContent = 'Something went wrong, try again.'; msg.hidden = false; go.disabled = false; go.textContent = 'Redeem for ' + fmt(item.cost) + ' ' + unit; });
+      });
+    }
+    if(!card.contains(msg)) card.appendChild(msg);
+    var later = el('button', 'rd-later', 'Cancel'); later.type = 'button'; later.addEventListener('click', closeRedeem); card.appendChild(later);
+    modal.appendChild(card);
+    modal.addEventListener('click', function(e){ if(e.target === modal) closeRedeem(); });
+    document.addEventListener('keydown', escKey);
+    document.body.appendChild(modal);
+    requestAnimationFrame(function(){ if(modal) modal.classList.add('is-open'); });
+  }
 
   /* ---------------- your points (Twitch login) ---------------- */
 

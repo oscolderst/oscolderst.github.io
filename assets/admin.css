@@ -177,3 +177,13 @@
   .adm-plist{max-height:300px;}
 }
 @media (max-width:1100px){ .adm-players{grid-template-columns:minmax(0,1fr);} }
+/* shop tab */
+.adm-ref{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;font-weight:800;color:var(--accent);background:rgba(255,182,72,.1);border:1px solid rgba(255,182,72,.25);border-radius:6px;padding:2px 6px;}
+.adm-shopinput{margin-top:2px;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);font-size:13px;display:grid;gap:4px;word-break:break-word;}
+.adm-shopinput span{color:var(--muted,#9a9aa3);}
+.adm-copyrow{flex-wrap:nowrap;}
+.adm-copyrow input{flex:1;min-width:0;}
+.adm-mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;}
+.adm-steps{margin:12px 0 4px;padding-left:20px;font-size:14px;line-height:1.6;}
+@media (max-width:560px){.adm-copyrow{flex-wrap:wrap;}}
+.adm-shoprow .adm-hint:empty{display:none;}

@@ -74,6 +74,13 @@
     requestAnimationFrame(function(){ if(pop) pop.classList.add('is-open'); });
   }
 
+  // the Shop page calls this right after a redemption made on the site
+  window.OSC_REDEEM_SHOW = function(list){
+    var seen = get(SEEN) || [];
+    set(SEEN, list.map(function(x){ return x.ref; }).concat(seen).slice(0, 50));
+    if(pop) close();
+    show(list);
+  };
   window.addEventListener('oscolderst:shop-pending', function(){ setTimeout(check, 4000); });
   document.addEventListener('visibilitychange', function(){ if(!document.hidden && pending()) check(); });
   window.addEventListener('focus', function(){ if(pending()) check(); });
