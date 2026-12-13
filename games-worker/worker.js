@@ -638,9 +638,11 @@ async function handleExtras(req, env, path, json, limits) {
   if (path === '/overlay/events' && req.method === 'GET') {
     const q = new URL(req.url).searchParams, key = (SETTINGS.v.overlay || {}).key;
     if (!key || q.get('key') !== key) return json({ error: 'bad_key' }, 403);
-    const after = Number(q.get('after')) || 0;
+    // first call (no "since"): start from now, don't replay old alerts. Then "since" = the last id seen (can be 0).
+    // ("after" is what the first version of the overlay page sent; after=0 meant the first call.)
+    const since = q.has('since') ? Number(q.get('since')) || 0 : null, after = since !== null ? since : Number(q.get('after')) || 0;
     const last = await env.DB.prepare('SELECT COALESCE(MAX(id), 0) AS m FROM alerts').first();
-    if (!after) return json({ last: last.m, events: [] });           // first call: start from now, don't replay old alerts
+    if (since === null && !after) return json({ last: last.m, events: [] });
     const rows = (await env.DB.prepare('SELECT id, type, data, ts FROM alerts WHERE id > ? ORDER BY id LIMIT 10').bind(after).all()).results;
     return json({ last: last.m, events: rows.map(r => ({ id: r.id, type: r.type, ts: r.ts, ...JSON.parse(r.data || '{}') })) });
   }
@@ -649,7 +651,7 @@ async function handleExtras(req, env, path, json, limits) {
   if (path === '/giveaways' && req.method === 'GET') {
     const user = await verify(env, req.headers.get('Authorization'));
     const current = await currentGiveaway(env, user);
-    const past = (await env.DB.prepare("SELECT g.id, g.title, g.prize, g.winner_name AS winner, g.drawn, COALESCE(g.price, 0) AS price, (SELECT COUNT(*) FROM giveaway_entries e WHERE e.gid = g.id) AS entries, (SELECT COALESCE(SUM(COALESCE(e.tickets, 1)), 0) FROM giveaway_entries e WHERE e.gid = g.id) AS tickets FROM giveaways g WHERE g.status = 'drawn' AND COALESCE(g.hidden, 0) = 0 ORDER BY g.drawn DESC LIMIT 20").all()).results;
+    const past = (await env.DB.prepare("SELECT g.id, g.title, g.prize, g.winner_name AS winner, g.drawn, COALESCE(g.price, 0) AS price, (SELECT COUNT(*) FROM giveaway_entries e WHERE e.gid = g.id) AS entries, (SELECT COALESCE(SUM(COALESCE(e.tickets, 1)), 0) FROM giveaway_entries e WHERE e.gid = g.id) AS tickets FROM giveaways g WHERE g.status = 'drawn' AND g.drawn < ? AND COALESCE(g.hidden, 0) = 0 ORDER BY g.drawn DESC LIMIT 20").bind(Date.now() - WHEEL_REVEAL_MS).all()).results;
     return json({ current, past: past.filter(x => !current || x.id !== current.id) });
   }
 
@@ -972,6 +974,7 @@ async function currentGiveaway(env, user) {
   let g = await env.DB.prepare("SELECT * FROM giveaways WHERE COALESCE(hidden, 0) = 0 AND (status IN ('open', 'closed') OR (status = 'drawn' AND drawn > ?)) ORDER BY id DESC LIMIT 1")
     .bind(Date.now() - 3 * 864e5).first();
   if (!g) return null;
+  if (g.status === 'drawn' && g.drawn > Date.now() - WHEEL_REVEAL_MS) { g.status = 'closed'; g.winner = null; g.winner_name = null; }   // the wheel is still spinning on stream
   if (g.status === 'open' && g.ends && Date.now() > g.ends) {          // entries close by themselves at the end time
     await env.DB.prepare("UPDATE giveaways SET status = 'closed', closed = ? WHERE id = ? AND status = 'open'").bind(g.ends, g.id).run();
     g.status = 'closed'; g.closed = g.ends;
@@ -1081,6 +1084,20 @@ function newRef() {
   crypto.getRandomValues(b);
   return 'R-' + Array.from(b, x => abc[x % abc.length]).join('');
 }
+/* Giveaway wheel on the stream (OBS overlay): every player is a slice (bigger with more tickets) and it stops on the winner,
+   who was already picked at random by the draw. The site waits WHEEL_REVEAL_MS before showing the winner, so it doesn't spoil the spin. */
+const WHEEL_REVEAL_MS = 20000, WHEEL_MAX = 150;
+async function wheelAlert(env, g, pool, w) {
+  let list = pool.filter(x => x.user !== w.user);
+  for (let i = list.length - 1; i > 0; i--) { const j = randInt(i + 1); [list[i], list[j]] = [list[j], list[i]]; }
+  const total = list.length + 1;
+  list = list.slice(0, WHEEL_MAX - 1).map(x => [x.name || x.user, x.tickets || 1]);
+  list.push([w.name || w.user, w.tickets || 1]);
+  await env.DB.prepare('INSERT INTO alerts (type, data, ts) VALUES (?, ?, ?)')
+    .bind('wheel', JSON.stringify({ title: g.title, prize: g.prize || '', winner: w.name || w.user, names: list, total, paid: !!g.price }), Date.now()).run();
+}
+const WHEEL_TEST_NAMES = ['LuckyLuke', 'spinqueen', 'BonusBoy', 'reelmaster', 'gatesfan', 'mrwild', 'xTiago', 'RoozyTV', 'maxwin_pt', 'scatterking', 'barroteiro', 'NoLimitNuno', 'wildjoana', 'tumble_tom', 'megaways', 'ritaspins'];
+
 const SHOP_CHAT_DEFAULT = '🎉 {user} redeemed {item} for {cost} {points}!';
 /* "x redeemed y" in the Twitch chat, through the StreamElements bot (on unless turned off in the admin panel). */
 async function shopChat(env, user, it, points) {
@@ -1249,7 +1266,14 @@ async function handleAdminExtras(req, env, path, json, limits, admin, body) {
       for (const x of pool) { if (r < x.tickets) { w = x; break; } r -= x.tickets; }
       await env.DB.prepare("UPDATE giveaways SET status = 'drawn', winner = ?, winner_name = ?, drawn = ?, closed = COALESCE(closed, ?) WHERE id = ?").bind(w.user, w.name, Date.now(), Date.now(), g.id).run();
       await logAdmin(env, admin, g.winner ? 'giveaway.redraw' : 'giveaway.draw', g.title + ': ' + w.name + ' won (' + pool.length + ' in the draw)');
-      return json({ ok: true, winner: w, pool: pool.length });
+      await wheelAlert(env, g, pool, w);
+      return json({ ok: true, winner: w, pool: pool.length, reveal: WHEEL_REVEAL_MS });
+    }
+    if (path === '/admin/giveaways/wheel') {
+      if (g.status !== 'drawn') return json({ error: 'not_drawn' }, 409);
+      const pool = (await env.DB.prepare('SELECT user, name, COALESCE(tickets, 1) AS tickets FROM giveaway_entries WHERE gid = ? AND user NOT IN (SELECT user FROM bans)').bind(g.id).all()).results;
+      await wheelAlert(env, g, pool, { user: g.winner, name: g.winner_name, tickets: 1 });
+      return json({ ok: true });
     }
     if (path === '/admin/giveaways/hide') {
       const hidden = body.hidden === false ? 0 : 1;
@@ -1304,6 +1328,11 @@ async function handleAdminExtras(req, env, path, json, limits, admin, body) {
     return json({ ok: true });
   }
   if (path === '/admin/overlay/test' && req.method === 'POST') {
+    if (body.type === 'wheel') {
+      const names = WHEEL_TEST_NAMES.map((n, i) => [n, 1 + (i % 4 === 0 ? 3 : 0)]), win = names[randInt(names.length)][0];
+      await env.DB.prepare('INSERT INTO alerts (type, data, ts) VALUES (?, ?, ?)').bind('wheel', JSON.stringify({ title: 'Test giveaway', prize: 'Nothing, just a test', winner: win, names, total: names.length, test: true }), Date.now()).run();
+      return json({ ok: true });
+    }
     await env.DB.prepare('INSERT INTO alerts (type, data, ts) VALUES (?, ?, ?)').bind('redeem', JSON.stringify({ user: admin.name, item: 'Test alert', cost: 1000, image: '', points: await pointsName(env), test: true }), Date.now()).run();
     return json({ ok: true });
   }

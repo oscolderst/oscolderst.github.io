@@ -6,9 +6,13 @@
 <meta name="robots" content="noindex, nofollow">
 <title>Stream alerts | OSCOLDERST</title>
 <style>
-  /* OBS browser source: transparent page, one alert at a time in the middle. Size: 800 × 300 works well. */
+  /* OBS browser source, transparent. Best as a full-screen source (1920 × 1080): shop alerts show at the top,
+     the giveaway wheel in the middle. A small source (e.g. 800 × 300) also works, everything shrinks to fit. */
   html,body{margin:0;height:100%;background:transparent;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;}
   .stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;}
+  @media (min-height:600px){.stage--alert{align-items:flex-start;padding-top:4vh;}}
+
+  /* shop redemption alert */
   .alert{display:flex;align-items:center;gap:22px;min-width:520px;max-width:92vw;padding:20px 28px 20px 20px;border-radius:26px;
     background:radial-gradient(circle at 0% 0%,rgba(255,182,72,.35),transparent 55%),radial-gradient(circle at 100% 100%,rgba(145,70,255,.35),transparent 55%),#141417;
     border:2px solid rgba(255,182,72,.75);box-shadow:0 20px 60px rgba(0,0,0,.55),0 0 40px rgba(255,182,72,.35);color:#fff;
@@ -25,58 +29,181 @@
   .what{margin-top:6px;font-size:24px;font-weight:700;line-height:1.25;}
   .what b{font-weight:900;}
   .cost{margin-top:8px;display:inline-flex;align-items:center;gap:8px;padding:5px 14px;border-radius:999px;background:rgba(255,182,72,.16);border:1px solid rgba(255,182,72,.4);font-size:18px;font-weight:900;color:#ffcf80;}
+
+  /* giveaway wheel */
+  .gw{display:flex;flex-direction:column;align-items:center;gap:4.2vmin;color:#fff;opacity:0;transform:scale(.85);transition:opacity .5s ease,transform .6s cubic-bezier(.2,.9,.3,1.25);}
+  .gw.is-in{opacity:1;transform:none;}
+  .gw.is-out{opacity:0;transform:scale(.95);transition:opacity .5s ease,transform .5s ease;}
+  .gw-head{text-align:center;padding:1.2vmin 3.2vmin;border-radius:2.4vmin;background:rgba(14,14,18,.88);border:2px solid rgba(255,182,72,.7);box-shadow:0 1.5vmin 5vmin rgba(0,0,0,.5);max-width:92vw;}
+  .gw-tag{font-size:max(11px,1.7vmin);font-weight:900;letter-spacing:.35em;text-transform:uppercase;color:#ffcf80;}
+  .gw-title{font-size:max(16px,3.6vmin);font-weight:900;line-height:1.1;margin-top:.4vmin;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .gw-sub{font-size:max(11px,1.9vmin);font-weight:700;color:#d8d8e0;margin-top:.5vmin;}
+  .gw-wheelbox{position:relative;}
+  .gw-wheel{display:block;border-radius:50%;box-shadow:0 0 0 .8vmin #141417,0 0 0 1.3vmin #ffb648,0 2vmin 7vmin rgba(0,0,0,.6),0 0 6vmin rgba(255,182,72,.35);will-change:transform;}
+  .gw-pointer{position:absolute;left:50%;top:-2.6vmin;width:0;height:0;transform:translateX(-50%);border-left:2.6vmin solid transparent;border-right:2.6vmin solid transparent;border-top:5vmin solid #fff;filter:drop-shadow(0 .6vmin .8vmin rgba(0,0,0,.6));z-index:2;}
+  .gw-hub{position:absolute;left:50%;top:50%;width:14%;height:14%;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle at 35% 30%,#ffe3a8,#ffb648 55%,#c77d12);border:.6vmin solid #141417;display:grid;place-items:center;font-size:max(14px,4vmin);}
+  .gw-win{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;}
+  .gw-win-card{text-align:center;padding:2.4vmin 4vmin;border-radius:3vmin;background:radial-gradient(circle at 50% 0%,rgba(255,182,72,.45),transparent 70%),#141417;border:.35vmin solid #ffb648;
+    box-shadow:0 2vmin 8vmin rgba(0,0,0,.7),0 0 8vmin rgba(255,182,72,.55);transform:scale(.3);opacity:0;transition:transform .6s cubic-bezier(.2,.9,.3,1.5),opacity .3s ease;max-width:86%;}
+  .gw-win.is-on .gw-win-card{transform:none;opacity:1;}
+  .gw-win-tag{font-size:max(12px,2vmin);font-weight:900;letter-spacing:.3em;color:#ffcf80;text-transform:uppercase;}
+  .gw-win-name{font-size:max(22px,7vmin);font-weight:900;line-height:1.05;color:#ffb648;text-shadow:0 .5vmin 2vmin rgba(255,182,72,.55);margin:.6vmin 0;word-break:break-word;}
+  .gw-win-prize{font-size:max(13px,2.6vmin);font-weight:800;}
+  .confetti{position:fixed;top:-3vh;width:1.1vmin;height:1.8vmin;border-radius:2px;animation:fall linear forwards;z-index:5;}
+  @keyframes fall{to{transform:translate3d(var(--dx),110vh,0) rotate(var(--rot));}}
   .note{position:fixed;left:10px;bottom:10px;padding:6px 10px;border-radius:8px;background:rgba(0,0,0,.7);color:#fff;font-size:13px;}
 </style>
 </head>
 <body>
 <div class="stage" id="stage"></div>
 <script>
-/* Polls the games Worker for new alerts (shop redemptions made on the site) and shows them one by one.
-   URL: /overlay/?key=…  (copy it from the admin panel, Shop tab). Options: &duration=8 (seconds), &sound=0 (mute), &debug=1. */
+/* Polls the games Worker for new alerts and shows them one at a time:
+   - "redeem": a viewer redeemed a shop item on the site
+   - "wheel": a giveaway was drawn in the admin panel; a wheel with every player spins and stops on the winner
+     (the winner is already picked at random by the server, the wheel only shows it).
+   URL: /overlay/?key=…  (copy it from the admin panel). Options: &duration=8 (seconds a shop alert stays), &sound=0 (mute), &debug=1. */
 (function(){
   var API = 'https://oscolderst-games.oscolderst.workers.dev';
   var q = new URLSearchParams(location.search), key = q.get('key') || '', debug = q.get('debug') === '1';
   var duration = Math.min(30, Math.max(3, Number(q.get('duration')) || 8)) * 1000, sound = q.get('sound') !== '0';
-  var stage = document.getElementById('stage'), last = 0, queue = [], showing = false;
+  var stage = document.getElementById('stage'), last = null, queue = [], showing = false;
   function note(t){ if(!debug) return; var n = document.querySelector('.note') || document.body.appendChild(Object.assign(document.createElement('div'), {className:'note'})); n.textContent = t; }
   function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]; }); }
-  function chime(){
-    if(!sound) return;
-    try{
-      var A = window.AudioContext || window.webkitAudioContext, ctx = new A(), t = ctx.currentTime;
-      [523.25, 659.25, 783.99, 1046.5].forEach(function(f, i){
-        var o = ctx.createOscillator(), g = ctx.createGain();
-        o.type = 'triangle'; o.frequency.value = f; o.connect(g); g.connect(ctx.destination);
-        g.gain.setValueAtTime(0, t + i * .11); g.gain.linearRampToValueAtTime(.22, t + i * .11 + .02); g.gain.exponentialRampToValueAtTime(.001, t + i * .11 + .6);
-        o.start(t + i * .11); o.stop(t + i * .11 + .65);
-      });
-      setTimeout(function(){ ctx.close(); }, 1500);
-    }catch(e){}
+  function fmt(n){ return Number(n || 0).toLocaleString('en-US'); }
+
+  /* ---------- sound ---------- */
+  var actx = null;
+  function ctx(){ if(!sound) return null; try{ if(!actx) actx = new (window.AudioContext || window.webkitAudioContext)(); if(actx.state === 'suspended') actx.resume(); return actx; }catch(e){ return null; } }
+  function tone(f, at, len, vol, type){
+    var c = ctx(); if(!c) return;
+    var o = c.createOscillator(), g = c.createGain(), t = c.currentTime + (at || 0);
+    o.type = type || 'triangle'; o.frequency.value = f; o.connect(g); g.connect(c.destination);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol || .22, t + .015); g.gain.exponentialRampToValueAtTime(.001, t + len);
+    o.start(t); o.stop(t + len + .05);
   }
+  function chime(){ [523.25, 659.25, 783.99, 1046.5].forEach(function(f, i){ tone(f, i * .11, .6); }); }
+  function tick(){ tone(1800, 0, .035, .12, 'square'); }
+  function fanfare(){ [[523.25, 0], [659.25, .12], [783.99, .24], [1046.5, .36], [783.99, .56], [1046.5, .68]].forEach(function(n){ tone(n[0], n[1], n[1] > .6 ? 1.1 : .3, .25); }); }
+
+  /* ---------- queue ---------- */
   function next(){
     if(showing || !queue.length) return;
     showing = true;
-    var e = queue.shift(), el = document.createElement('div');
+    var e = queue.shift(), finish = function(){ showing = false; setTimeout(next, 700); };
+    try{ if(e.type === 'wheel') showWheel(e, finish); else showRedeem(e, finish); }catch(err){ finish(); }
+  }
+
+  /* ---------- shop redemption ---------- */
+  function showRedeem(e, done){
+    stage.className = 'stage stage--alert';
+    var el = document.createElement('div');
     el.className = 'alert';
     el.innerHTML = '<div class="pic">' + (e.image ? '<img src="' + esc(e.image) + '" alt="">' : '🎁') + '</div>' +
       '<div class="txt"><div class="tag">' + (e.test ? 'Test alert' : 'New redemption') + '</div><div class="who">' + esc(e.user) + '</div>' +
       '<div class="what">redeemed <b>' + esc(e.item) + '</b></div>' +
-      (e.cost ? '<div class="cost">🪙 ' + Number(e.cost).toLocaleString('en-US') + ' ' + esc(e.points || 'points') + '</div>' : '') + '</div>';
+      (e.cost ? '<div class="cost">🪙 ' + fmt(e.cost) + ' ' + esc(e.points || 'points') + '</div>' : '') + '</div>';
     var img = el.querySelector('img'); if(img) img.onerror = function(){ img.parentNode.textContent = '🎁'; };
     stage.appendChild(el);
     requestAnimationFrame(function(){ requestAnimationFrame(function(){ el.classList.add('is-in'); chime(); }); });
-    setTimeout(function(){ el.classList.add('is-out'); setTimeout(function(){ el.remove(); showing = false; setTimeout(next, 600); }, 450); }, duration);
+    setTimeout(function(){ el.classList.add('is-out'); setTimeout(function(){ el.remove(); done(); }, 450); }, duration);
   }
+
+  /* ---------- giveaway wheel ---------- */
+  var COLORS = ['#ffb648', '#7c4dff', '#ff5e7e', '#2fc4a0', '#4d8dff', '#ff8a3d', '#b05cff', '#e8c33a'];
+  var SPIN_MS = 9000, SHOW_WINNER_MS = 9000;
+  function shuffle(a){ for(var i = a.length - 1; i > 0; i--){ var j = Math.floor(Math.random() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+  function showWheel(e, done){
+    stage.className = 'stage';
+    var names = (e.names || []).map(function(n){ return {name:String(n[0]), t:Math.max(1, Number(n[1]) || 1)}; });
+    if(!names.some(function(n){ return n.name === e.winner; })) names.push({name:String(e.winner), t:1});
+    shuffle(names);
+    var total = names.reduce(function(a, n){ return a + n.t; }, 0), acc = 0;
+    names.forEach(function(n){ n.a0 = acc / total * Math.PI * 2; acc += n.t; n.a1 = acc / total * Math.PI * 2; });
+    var win = names.filter(function(n){ return n.name === e.winner; })[0];
+
+    var box = document.createElement('div'); box.className = 'gw';
+    var players = e.total || names.length, more = players - names.length;
+    box.innerHTML = '<div class="gw-head"><div class="gw-tag">' + (e.test ? 'Test · ' : '') + '🎁 Giveaway draw</div><div class="gw-title">' + esc(e.title) + '</div>' +
+      '<div class="gw-sub">' + (e.prize ? esc(e.prize) + ' · ' : '') + fmt(players) + ' players' + (more > 0 ? ' (wheel shows ' + names.length + ')' : '') + '</div></div>' +
+      '<div class="gw-wheelbox"><div class="gw-pointer"></div><canvas class="gw-wheel"></canvas><div class="gw-hub">🎁</div><div class="gw-win"><div class="gw-win-card"><div class="gw-win-tag">🏆 Winner</div><div class="gw-win-name"></div><div class="gw-win-prize"></div></div></div></div>';
+    stage.appendChild(box);
+    box.querySelector('.gw-win-name').textContent = e.winner;
+    box.querySelector('.gw-win-prize').textContent = e.prize ? 'wins ' + e.prize + '!' : 'wins the giveaway!';
+
+    // size: as big as fits under the title
+    var head = box.querySelector('.gw-head').getBoundingClientRect().height;
+    var size = Math.max(160, Math.floor(Math.min(innerWidth * .9, innerHeight - head - Math.min(innerWidth, innerHeight) * .17)));
+    var cv = box.querySelector('canvas'), dpr = Math.min(2, window.devicePixelRatio || 1);
+    cv.width = cv.height = size * dpr; cv.style.width = cv.style.height = size + 'px';
+    var g = cv.getContext('2d'), r = size / 2;
+    g.scale(dpr, dpr); g.translate(r, r);
+    names.forEach(function(n, i){
+      var c = COLORS[i % COLORS.length];
+      if(i === names.length - 1 && i % COLORS.length === 0 && names.length > 1) c = COLORS[2];   // last slice never the same colour as the first
+      g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, r, n.a0, n.a1); g.closePath(); g.fillStyle = c; g.fill();
+      if(names.length > 1){ g.strokeStyle = 'rgba(20,20,23,.55)'; g.lineWidth = Math.max(1, size / 400); g.stroke(); }
+      var arc = (n.a1 - n.a0) * r * .62, fs = Math.min(size / 22, arc * .78);
+      if(fs < 7) return;                      // slice too thin for a name
+      g.save(); g.rotate((n.a0 + n.a1) / 2);
+      g.font = '800 ' + fs + 'px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif';
+      g.textAlign = 'right'; g.textBaseline = 'middle'; g.fillStyle = '#fff'; g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = 4;
+      var label = n.name, maxW = r * .74;
+      while(label.length > 3 && g.measureText(label).width > maxW) label = label.slice(0, -2);
+      if(label !== n.name) label = label.slice(0, -1) + '…';
+      g.fillText(label, r * .93, 0);
+      g.restore();
+    });
+
+    // spin: the pointer is at the top (-90°). Stop somewhere inside the winner's slice.
+    var stopAt = win.a0 + (win.a1 - win.a0) * (.2 + Math.random() * .6);
+    var end = -Math.PI / 2 - stopAt + Math.PI * 2 * (7 + Math.floor(Math.random() * 2));
+    var start = Math.random() * Math.PI * 2, t0 = 0, lastSlice = -1, lastTick = 0;
+    while(end - start < Math.PI * 2 * 6) end += Math.PI * 2;
+    var ease = function(x){ return 1 - Math.pow(1 - x, 4); };
+    var sliceAt = function(rot){ var a = ((-Math.PI / 2 - rot) % (Math.PI * 2) + Math.PI * 4) % (Math.PI * 2); for(var i = 0; i < names.length; i++) if(a >= names[i].a0 && a < names[i].a1) return i; return 0; };
+    cv.style.transform = 'rotate(' + start + 'rad)';
+    requestAnimationFrame(function(){ requestAnimationFrame(function(){ box.classList.add('is-in'); }); });
+    setTimeout(function(){
+      var frame = function(ts){
+        if(!t0) t0 = ts;
+        var p = Math.min(1, (ts - t0) / SPIN_MS), rot = start + (end - start) * ease(p);
+        cv.style.transform = 'rotate(' + rot + 'rad)';
+        var s = sliceAt(rot);
+        if(s !== lastSlice && ts - lastTick > 45){ tick(); lastTick = ts; }
+        lastSlice = s;
+        if(p < 1) requestAnimationFrame(frame); else reveal();
+      };
+      requestAnimationFrame(frame);
+    }, 900);
+    function reveal(){
+      box.querySelector('.gw-win').classList.add('is-on');
+      fanfare(); confetti();
+      setTimeout(function(){ box.classList.add('is-out'); setTimeout(function(){ box.remove(); done(); }, 550); }, SHOW_WINNER_MS);
+    }
+  }
+  function confetti(){
+    for(var i = 0; i < 140; i++){
+      var c = document.createElement('div'); c.className = 'confetti';
+      c.style.left = (Math.random() * 100) + 'vw'; c.style.background = COLORS[i % COLORS.length];
+      c.style.setProperty('--dx', (Math.random() * 30 - 15) + 'vw'); c.style.setProperty('--rot', (Math.random() * 1440 - 720) + 'deg');
+      c.style.animationDuration = (2.6 + Math.random() * 2.4) + 's'; c.style.animationDelay = (Math.random() * .8) + 's';
+      document.body.appendChild(c);
+      (function(el){ setTimeout(function(){ el.remove(); }, 6500); })(c);
+    }
+  }
+
+  /* ---------- polling ---------- */
   function poll(){
-    fetch(API + '/overlay/events?key=' + encodeURIComponent(key) + '&after=' + last, {cache:'no-store'}).then(function(r){ return r.json(); }).then(function(d){
+    var url = API + '/overlay/events?key=' + encodeURIComponent(key) + (last === null ? '' : '&since=' + last);
+    fetch(url, {cache:'no-store'}).then(function(r){ return r.json(); }).then(function(d){
       if(d.error){ note('Overlay: wrong or missing key — copy the link again from the admin panel.'); return; }
-      if(last) (d.events || []).forEach(function(e){ queue.push(e); });
-      last = Math.max(last, d.last || 0);
+      if(last !== null) (d.events || []).forEach(function(e){ queue.push(e); last = Math.max(last, e.id); });
+      if(last === null) last = d.last || 0;
       note('Overlay connected · waiting for alerts');
       next();
     }).catch(function(){ note('Overlay: no connection, retrying…'); }).then(function(){ setTimeout(poll, 2500); });
   }
-  if(!key){ note('Overlay: add ?key=… (copy the link from the admin panel, Shop tab).'); return; }
+  if(!key){ note('Overlay: add ?key=… (copy the link from the admin panel).'); return; }
   poll();
 })();
 </script>

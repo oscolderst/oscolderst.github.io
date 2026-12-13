@@ -104,7 +104,7 @@
         if(path === '/admin/giveaways/create'){ demoGives.unshift({id:demoGives.length + 1, title:body.title, prize:body.prize, price:body.price || 0, status:'open', entries:0, tickets:0, collected:0, created:Date.now(), ends:body.minutes ? Date.now() + body.minutes * 60000 : null}); return res({ok:true}); }
         if(path.indexOf('/admin/giveaways/') === 0){ var gv = demoGives.filter(function(x){ return x.id === body.id; })[0];
           if(path.slice(-5) === 'close') gv.status = 'closed';
-          if(path.slice(-4) === 'draw'){ gv.status = 'drawn'; gv.winner = 'spinqueen'; gv.winner_name = 'spinqueen'; gv.drawn = Date.now(); return res({ok:true, winner:{user:'spinqueen', name:'spinqueen'}, pool:gv.entries}); }
+          if(path.slice(-4) === 'draw'){ gv.status = 'drawn'; gv.winner = 'spinqueen'; gv.winner_name = 'spinqueen'; gv.drawn = Date.now(); return res({ok:true, winner:{user:'spinqueen', name:'spinqueen'}, pool:gv.entries, reveal:20000}); }
           if(path.slice(-6) === 'cancel'){ gv.status = 'cancelled'; return res({ok:true, refunded:gv.entries, remaining:0}); }
           if(path.slice(-4) === 'hide') gv.hidden = body.hidden === false ? 0 : 1;
           return res({ok:true}); }
@@ -529,7 +529,7 @@
           .catch(function(e){ note(msg, e.code === 'one_at_a_time' ? 'Draw or cancel the current giveaway first.' : 'Could not start it.', 'err'); });
       }})]),
       msg,
-      h('p', {class:'adm-hint', text:'Viewers enter on the Home page, the Giveaways page or the pop-up with their Twitch login (free: one entry each; points: as many tickets as they want, more tickets = more chances). Cancelling a points giveaway gives everyone their points back. Banned players can’t enter or win. When you draw, a winner is picked at random and shown on the site for 3 days (and on the Giveaways page). “Remove from the site” hides a giveaway everywhere.'})
+      h('p', {class:'adm-hint', text:'Viewers enter on the Home page, the Giveaways page or the pop-up with their Twitch login (free: one entry each; points: as many tickets as they want, more tickets = more chances). Cancelling a points giveaway gives everyone their points back. Banned players can’t enter or win. When you draw, a winner is picked at random, a wheel with every player spins on the stream and stops on them (OBS alert, link in the Shop tab), and the site shows the winner for 3 days (and on the Giveaways page) once the wheel has stopped. “Remove from the site” hides a giveaway everywhere.'})
     ]));
     var list = h('div');
     body.appendChild(list);
@@ -549,14 +549,16 @@
       if(ask && !confirm(ask)) return;
       note(info, 'Working…');
       api('POST', path, {id:g.id}).then(function(r){
-        if(r.winner){ alert('🎉 Winner: ' + r.winner.name + '\n(' + r.pool + ' players in the draw)'); }
+        if(r.winner){ alert('🎉 Winner: ' + r.winner.name + '\n(' + r.pool + ' players in the draw)\n\nThe wheel is spinning on the stream now (if the OBS alert is set up). The site shows the winner in ' + Math.round((r.reveal || 20000) / 1000) + ' seconds, after the wheel stops.'); }
         if(r.remaining > 0) return refundRest(g.id, info, r);
       }).then(function(){ render(); }).catch(function(e){ note(info, e.code === 'no_entries' ? 'Nobody (else) can win: no entries left in the draw.' : 'Failed (' + (e.code || 'error') + ').', 'err'); });
     };
     var tools = [];
     if(g.status === 'open') tools.push(h('button', {type:'button', class:'adm-btn adm-btn--ghost', text:'Close entries', onclick:function(){ act('/admin/giveaways/close'); }}));
     if(g.status === 'open' || g.status === 'closed') tools.push(h('button', {type:'button', class:'adm-btn', text:'Draw winner', onclick:function(){ act('/admin/giveaways/draw', 'Draw a random winner now? Entries close.'); }}));
-    if(g.status === 'drawn') tools.push(h('button', {type:'button', class:'adm-btn adm-btn--ghost', text:'Re-draw', onclick:function(){ act('/admin/giveaways/draw', 'Pick a different winner?'); }}));
+    if(g.status === 'drawn') tools.push(h('button', {type:'button', class:'adm-btn adm-btn--ghost', text:'Re-draw', onclick:function(){ act('/admin/giveaways/draw', 'Pick a different winner? A new wheel spins on the stream.'); }}));
+    if(g.status === 'drawn') tools.push(h('button', {type:'button', class:'adm-btn adm-btn--ghost', text:'🎡 Spin the wheel on stream again', onclick:function(){
+      api('POST', '/admin/giveaways/wheel', {id:g.id}).then(function(){ note(info, 'Sent. The wheel stops on ' + g.winner_name + ' again (same winner).', 'ok'); }).catch(function(){ note(info, 'Could not send it.', 'err'); }); }}));
     if(g.status !== 'cancelled' && g.status !== 'drawn') tools.push(h('button', {type:'button', class:'adm-btn adm-btn--danger', text:g.price ? 'Cancel & refund' : 'Cancel', onclick:function(){
       act('/admin/giveaways/cancel', g.price ? 'Cancel this giveaway and give everyone their points back (' + fmt(g.collected) + ' points)?' : 'Cancel this giveaway?'); }}));
     if(g.status === 'cancelled' && g.unrefunded > 0) tools.push(h('button', {type:'button', class:'adm-btn', text:'Finish refunds (' + g.unrefunded + ' left)', onclick:function(){ act('/admin/giveaways/refund'); }}));
@@ -654,21 +656,24 @@
     var url = 'https://oscolderst.com/overlay/?key=' + key;
     var link = h('input', {type:'text', value:url, readonly:true, class:'adm-mono', onfocus:function(e){ e.target.select(); }}), msg = h('p', {class:'adm-hint'});
     return h('div', {class:'adm-card'}, [
-      h('div', {class:'adm-label', text:'Stream alert (OBS)'}),
-      h('p', {class:'adm-muted', style:'margin:0 0 10px', text:'Shows an animated alert with a sound on the stream when someone redeems on the site.'}),
+      h('div', {class:'adm-label', text:'Stream alerts (OBS)'}),
+      h('p', {class:'adm-muted', style:'margin:0 0 10px', text:'One link for both: an alert with a sound when someone redeems on the site, and the giveaway wheel when you draw a winner.'}),
       h('div', {class:'adm-row adm-copyrow'}, [link, h('button', {type:'button', class:'adm-btn', text:'Copy link', onclick:function(){
         (navigator.clipboard ? navigator.clipboard.writeText(link.value) : Promise.reject()).then(function(){ note(msg, 'Copied. Paste it in OBS.', 'ok'); }, function(){ link.select(); note(msg, 'Press Ctrl+C to copy.'); });
       }})]),
       h('ol', {class:'adm-steps'}, [
         h('li', {text:'In OBS: Sources → + → Browser.'}),
-        h('li', {text:'Paste the link in URL. Width 800, height 300.'}),
+        h('li', {text:'Paste the link in URL. Width 1920, height 1080, and let it cover the whole screen (it’s transparent): shop alerts show at the top, the wheel in the middle.'}),
         h('li', {text:'Tick “Control audio via OBS” if you want the sound in the stream mix.'}),
-        h('li', {text:'Press “Send a test alert” below to check it.'})
+        h('li', {text:'Press the test buttons below to check it.'})
       ]),
       h('p', {class:'adm-hint', text:'Optional: add &duration=10 to the link to keep each alert on screen longer (seconds), or &sound=0 to mute it. Keep the link private: anyone with it can see the alerts.'}),
       h('div', {class:'adm-row'}, [
         h('button', {type:'button', class:'adm-btn', text:'Send a test alert', onclick:function(){
-          api('POST', '/admin/overlay/test').then(function(){ note(msg, 'Sent. It shows up in OBS within a few seconds.', 'ok'); }).catch(function(){ note(msg, 'Could not send it.', 'err'); });
+          api('POST', '/admin/overlay/test', {type:'redeem'}).then(function(){ note(msg, 'Sent. It shows up in OBS within a few seconds.', 'ok'); }).catch(function(){ note(msg, 'Could not send it.', 'err'); });
+        }}),
+        h('button', {type:'button', class:'adm-btn', text:'🎡 Test the giveaway wheel', onclick:function(){
+          api('POST', '/admin/overlay/test', {type:'wheel'}).then(function(){ note(msg, 'Sent. The wheel spins in OBS within a few seconds (with test names).', 'ok'); }).catch(function(){ note(msg, 'Could not send it.', 'err'); });
         }}),
         h('button', {type:'button', class:'adm-btn adm-btn--ghost', text:'Make a new link', onclick:function(){
           if(!confirm('Make a new link? The old one stops working, so you have to paste the new one in OBS.')) return;
