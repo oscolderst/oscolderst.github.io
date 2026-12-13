@@ -60,6 +60,14 @@
     {id:3, ref:'R-H4ZP9C', user:'spinqueen', name:'spinqueen', item:'Song request', cost:1300, input:[{field:'Song (YouTube link)', value:'https://youtu.be/dQw4w9WgXcQ'}], status:'pending', ts:Date.now() - 50 * 60e3},
     {id:2, ref:'R-B8WN3T', user:'bonusboy', name:'BonusBoy', item:'€10 casino balance', cost:20000, input:[{field:'Casino username', value:'bonusboy_88'}], status:'done', ts:Date.now() - 26 * 3600e3, done_ts:Date.now() - 20 * 3600e3, done_by:'godtigas'},
     {id:1, ref:'R-D2YV6R', user:'mrwild', name:'mrwild', item:'VIP 1 week', cost:5000, input:null, status:'refunded', ts:Date.now() - 3 * 864e5, done_ts:Date.now() - 3 * 864e5 + 3600e3, done_by:'godtigas'}];
+  var demoSlotSet = {on:true, price:500, max:1, note:'No bonus buys over €100.'}, demoLb = {prizes:['10,000 barrotes', '5,000 barrotes', '2,500 barrotes'], note:''};
+  var demoWheels = [{name:'Slot picker', items:['Gates of Olympus 1000', 'Sweet Bonanza 1000', 'Sugar Rush 1000', 'Wanted Dead or a Wild', 'Le Bandit', 'Big Bass Splash', 'Starlight Princess', 'Fruit Party']}, {name:'Bonus buy size', items:['€20', '€50', '€100', '€200', 'No buy']}];
+  var demoSlots = [
+    {id:5, user:'luckyluke', name:'LuckyLuke', slot:'Gates of Olympus 1000', cost:500, status:'pending', ts:Date.now() - 25 * 60e3},
+    {id:6, user:'spinqueen', name:'spinqueen', slot:'Sweet Bonanza 1000', cost:500, status:'pending', ts:Date.now() - 18 * 60e3},
+    {id:7, user:'bonusboy', name:'BonusBoy', slot:'Wanted Dead or a Wild', cost:500, status:'pending', ts:Date.now() - 6 * 60e3},
+    {id:3, user:'reelmaster', name:'reelmaster', slot:'Le Bandit', cost:500, status:'played', ts:Date.now() - 3 * 3600e3, done_ts:Date.now() - 2 * 3600e3, done_by:'godtigas'},
+    {id:2, user:'mrwild', name:'mrwild', slot:'Some slot that does not exist', cost:500, status:'skipped', ts:Date.now() - 5 * 3600e3, done_ts:Date.now() - 4 * 3600e3, done_by:'godtigas'}];
   var demoData = null, demoPreds = [{id:1, title:'Will tonight’s bonus hunt finish above 100x?', opt_a:'Above 100x', opt_b:'Below 100x', status:'open', winner:null, pools:[42500, 31200], counts:[18, 11], unpaid:0}];
   function demoApi(method, path, body){
     return new Promise(function(res, rej){
@@ -69,7 +77,7 @@
           if(demoData) return res({sha:'demo', data:clone(demoData)});
           return fetch('/data/offers.json').then(function(r){ return r.json(); }).then(function(d){ demoData = d; res({sha:'demo', data:clone(d)}); });
         }
-        if(path === '/admin/offers/save'){ demoData = {offers:body.offers}; return res({ok:true, sha:'demo'}); }
+        if(path === '/admin/offers/save'){ demoData = {offers:body.offers}; return res({ok:true, sha:'demo', fresh:[], pages:[]}); }
         if(path === '/admin/image') return res({path:'/assets/img/offers/demo.webp'});
         if(path === '/admin/clicks') return res({offers:[{offer:'vira', total:812, d30:640, d7:201, d1:34}, {offer:'spartibet', total:530, d30:402, d7:120, d1:18}, {offer:'pubs', total:300, d30:210, d7:55, d1:6}],
           daily:Array.from({length:30}, function(_, i){ return {day:new Date(Date.now() - (29 - i) * 864e5).toISOString().slice(0, 10), n:20 + Math.round(30 * Math.abs(Math.sin(i / 3)))}; })});
@@ -117,6 +125,21 @@
         if(path === '/admin/shop/settings'){ demoShopSet.chat = body.chat; demoShopSet.chatText = body.chatText || demoShopSet.chatDefault; return res({ok:true}); }
         if(path === '/admin/overlay/test') return res({ok:true});
         if(path === '/admin/overlay/newkey'){ demoKey = Math.random().toString(36).slice(2, 14); return res({ok:true, key:demoKey}); }
+        if(path.indexOf('/admin/slots?') === 0){ var sq = path.split('status=')[1], sc = {};
+          demoSlots.forEach(function(x){ sc[x.status] = (sc[x.status] || 0) + 1; });
+          return res({requests:clone(demoSlots.filter(function(x){ return sq === 'all' || x.status === sq; })), counts:Object.keys(sc).map(function(k){ return {status:k, c:sc[k]}; }), settings:clone(demoSlotSet), points:'barrotes'}); }
+        if(path === '/admin/slots/settings'){ demoSlotSet = {on:body.on, price:body.price, max:body.max, note:body.note}; return res({ok:true}); }
+        if(/^\/admin\/slots\/(played|skip|undo)$/.test(path)){ var sl = demoSlots.filter(function(x){ return x.id === body.id; })[0];
+          sl.status = /played$/.test(path) ? 'played' : /skip$/.test(path) ? 'skipped' : 'pending'; sl.done_ts = sl.status === 'pending' ? null : Date.now(); sl.done_by = 'Demo admin'; return res({ok:true}); }
+        if(path === '/admin/wheel') return res({presets:clone(demoWheels)});
+        if(path === '/admin/wheel/save'){ demoWheels = body.presets; return res({ok:true, presets:clone(demoWheels)}); }
+        if(path === '/admin/wheel/spin'){ var wi = Math.floor(Math.random() * body.items.length); return res({ok:true, result:body.items[wi], index:wi}); }
+        if(path === '/admin/leaderboard') return res({prizes:clone(demoLb.prizes), note:demoLb.note, month:{rows:demoNames.slice(0, 5).map(function(n, i){ return {user:n.toLowerCase(), name:n, net:42000 - i * 7300, bets:300 - i * 40}; }),
+          lastMonth:{month:'2026-11', top:[{name:'spinqueen', net:51200}, {name:'BonusBoy', net:33800}, {name:'LuckyLuke', net:20150}]}}});
+        if(path === '/admin/leaderboard/save'){ demoLb = {prizes:body.prizes, note:body.note}; return res({ok:true}); }
+        if(path === '/admin/discord') return res({team:true, offers:false, shop:true, slots:true, giveaways:true});
+        if(path === '/admin/discord/save') return res({ok:true});
+        if(path === '/admin/discord/test') return body.which === 'offers' ? rej(Object.assign(new Error('x'), {code:'not_configured'})) : res({ok:true});
         if(path === '/admin/site') return res({banner:clone(demoBanner), theme:demoTheme, styles:['gold', 'red', 'purple', 'green']});
         if(path === '/admin/site/banner'){ demoBanner = clone(body); return res({ok:true}); }
         if(path === '/admin/site/theme'){ demoTheme = body.theme; return res({ok:true}); }
@@ -126,7 +149,7 @@
           ['daily.save', 'day 1: 100, +10 per day, max 300'], ['offers.save', '5 offers: VIRA, SPARTIBET, PUBS, PalmSlots, DB.bet'], ['player.ban', 'gatesfan — multi-accounting'], ['prediction.resolve', 'Bonus hunt above 100x?: Above 100x won']]
           .map(function(x, i){ return {ts:Date.now() - i * 5000e3, admin:i % 3 ? 'godtigas' : 'Demo admin', action:x[0], detail:x[1]}; })});
         if(path === '/admin/predictions') return res({predictions:clone(demoPreds)});
-        if(path === '/admin/predictions/create'){ demoPreds.unshift({id:demoPreds.length + 1, title:body.title, opt_a:body.a, opt_b:body.b, status:'open', winner:null, pools:[0, 0], counts:[0, 0], unpaid:0}); return res({ok:true}); }
+        if(path === '/admin/predictions/create'){ demoPreds.unshift({id:demoPreds.length + 1, title:body.title, kind:body.kind, options:body.options, opt_a:body.options[0], opt_b:body.options[1], status:'open', winner:null, pools:body.options.map(function(){ return 0; }), counts:body.options.map(function(){ return 0; }), unpaid:0}); return res({ok:true}); }
         var p = demoPreds.filter(function(x){ return x.id === body.id; })[0];
         if(path === '/admin/predictions/lock'){ p.status = 'locked'; return res({ok:true}); }
         if(path === '/admin/predictions/resolve'){ p.status = 'resolved'; p.winner = body.winner; return res({ok:true, paid:29, remaining:0}); }
@@ -157,7 +180,7 @@
     });
   }
 
-  var TABS = [['offers', 'Offers'], ['clicks', 'Clicks'], ['predictions', 'Predictions'], ['giveaways', 'Giveaways'], ['shop', 'Shop'], ['daily', 'Daily reward'],
+  var TABS = [['offers', 'Offers'], ['clicks', 'Clicks'], ['predictions', 'Predictions'], ['giveaways', 'Giveaways'], ['shop', 'Shop'], ['requests', 'Slot requests'], ['stream', 'Stream'], ['daily', 'Daily reward'],
               ['games', 'Games'], ['players', 'Players'], ['site', 'Site'], ['log', 'Log']];
 
   /* ---------- state ---------- */
@@ -177,7 +200,7 @@
     root.appendChild(bar);
     var body = h('div', {class:'adm-body'});
     root.appendChild(body);
-    ({offers:renderOffers, clicks:renderClicks, predictions:renderPredictions, giveaways:renderGiveaways, shop:renderShop, daily:renderDaily,
+    ({offers:renderOffers, clicks:renderClicks, predictions:renderPredictions, giveaways:renderGiveaways, shop:renderShop, requests:renderSlots, stream:renderStream, daily:renderDaily,
       games:renderGames, players:renderPlayers, site:renderSite, log:renderLog}[state.tab] || renderOffers)(body);
   }
 
@@ -232,7 +255,7 @@
   function updatePreview(){
     var box = root.querySelector('.adm-preview-card'), o = state.offers && state.offers[state.sel];
     if(!box || !o) return;
-    O.render(box, [o]);
+    O.render(box, [o], true);
     box.querySelectorAll('a').forEach(function(a){ a.addEventListener('click', function(e){ e.preventDefault(); }); });
   }
   function move(i, d){ var a = state.offers, t = a[i]; a[i] = a[i + d]; a[i + d] = t; if(state.sel === i) state.sel = i + d; else if(state.sel === i + d) state.sel = i; state.dirty = true; render(); }
@@ -316,6 +339,30 @@
     drawExtra();
     f.appendChild(h('div', {class:'adm-field'}, [h('span', {class:'adm-label', text:'"+" details panel'}), exBox]));
     f.appendChild(field('Fine print', text(o, 'fine', '+18 · T&C Apply · New Users Only')));
+
+    // dates: NEW badge for 14 days after "added" (when the badge field is empty); "ends" = last day shown on the site
+    var dateIn = function(key){ return h('input', {type:'date', value:o[key] || '', onchange:function(e){ if(e.target.value) o[key] = e.target.value; else delete o[key]; changed(); }}); };
+    f.appendChild(h('div', {class:'adm-grid2'}, [
+      field('Added on', dateIn('added'), 'Set by itself for new offers. With the Badge empty, it shows NEW for 14 days.'),
+      field('Ends on (optional)', dateIn('ends'), 'Last day on the site. Shows "Ends in X days" in the last week, then hides the offer by itself.')
+    ]));
+
+    // review page (/reviews/<id>/)
+    var rv = o.review = o.review || {};
+    var rvSet = function(k, v){ rv[k] = v; changed(); };
+    var lines = function(k, ph){ return h('textarea', {rows:4, placeholder:ph, oninput:function(e){ rvSet(k, e.target.value.split('\n').map(function(x){ return x.trim(); }).filter(Boolean)); }}, [(rv[k] || []).join('\n')]); };
+    var rating = h('select', {onchange:function(e){ rvSet('rating', Number(e.target.value)); }}, [['0', 'No rating']].concat([5, 4.5, 4, 3.5, 3, 2.5, 2, 1.5, 1].map(function(x){ return [String(x), '★ ' + x.toFixed(1)]; })).map(function(x){
+      return h('option', {value:x[0], text:x[1], selected:Number(rv.rating || 0) === Number(x[0]) ? 'selected' : null}); }));
+    var rvText = function(k, ph){ return h('input', {type:'text', value:rv[k] || '', placeholder:ph, oninput:function(e){ rvSet(k, e.target.value); }}); };
+    f.appendChild(h('details', {class:'adm-review'}, [
+      h('summary', {text:'Review page (' + (o.id ? '/reviews/' + o.id + '/' : 'save first') + ')'}),
+      h('p', {class:'adm-hint', text:'Every offer has a review page made from the card above (bonus, wager, payments). Everything here is optional and is added to that page. New offers get their page by themselves when you save.'}),
+      h('div', {class:'adm-grid2'}, [field('Rating', rating), field('Licence', rvText('licence', 'e.g. Curaçao'))]),
+      h('div', {class:'adm-grid2'}, [field('Withdrawal time', rvText('payout', 'e.g. 24–48 h')), field('Support', rvText('support', 'e.g. 24/7 live chat in Portuguese'))]),
+      field('Our take', h('textarea', {rows:5, placeholder:'A few lines about the casino: what it’s good for, the bonus, what to watch out for.', oninput:function(e){ rvSet('summary', e.target.value); }}, [rv.summary || ''])),
+      h('div', {class:'adm-grid2'}, [field('Pros (one per line)', lines('pros', 'MB WAY deposits\nFast withdrawals')), field('Cons (one per line)', lines('cons', '35x wagering'))]),
+      o.id ? h('a', {class:'adm-link', href:'/reviews/' + o.id + '/', target:'_blank', rel:'noopener', text:'Open the review page ↗'}) : null
+    ]));
     f.appendChild(h('button', {type:'button', class:'adm-btn adm-btn--danger', text:'Delete this offer', onclick:function(){
       if(!confirm('Delete ' + (o.name || 'this offer') + '? It disappears from the site when you save.')) return;
       state.offers.splice(state.sel, 1); state.sel = Math.max(0, state.sel - 1); state.dirty = true; render();
@@ -351,7 +398,7 @@
     state.saving = true; render();
     api('POST', '/admin/offers/save', {offers:state.offers, sha:state.sha}).then(function(r){
       state.saving = false; state.dirty = false; state.sha = r.sha;
-      state.info = 'Saved! The site updates in 1–2 minutes.'; render();
+      state.info = 'Saved! The site updates in 1–2 minutes.' + (r.pages && r.pages.length ? ' Review page made for: ' + r.pages.join(', ') + '.' : '') + (r.fresh && r.fresh.length ? ' New offer' + (r.fresh.length > 1 ? 's' : '') + ' posted on Discord (if set up).' : ''); render();
     }).catch(function(e){
       state.saving = false;
       state.info = e.code === 'conflict' ? 'Someone else saved the offers in the meantime. Reload the page to get the latest version.' :
@@ -451,19 +498,34 @@
   /* ---------- predictions ---------- */
   function renderPredictions(body){
     var form = h('div', {class:'adm-card'});
-    var title = h('input', {type:'text', placeholder:'Question, e.g. Will the bonus hunt finish above 100x?'}),
-        a = h('input', {type:'text', placeholder:'Option A, e.g. Above 100x'}), b = h('input', {type:'text', placeholder:'Option B, e.g. Below 100x'});
+    var kind = state.predKind || 'prediction';
+    var title = h('input', {type:'text', value:kind === 'battle' ? 'Slot battle: which slot pays the most?' : '', placeholder:kind === 'battle' ? 'e.g. Slot battle: which slot pays the most?' : 'Question, e.g. Will the bonus hunt finish above 100x?'});
+    var opts = kind === 'battle' ? ['', '', '', ''] : ['', ''], optBox = h('div', {class:'adm-grid2'});
+    var drawOpts = function(){
+      optBox.innerHTML = '';
+      opts.forEach(function(v, i){
+        var inp = h('input', {type:'text', value:v, placeholder:kind === 'battle' ? 'Slot ' + (i + 1) + ', e.g. ' + ['Gates of Olympus', 'Sweet Bonanza', 'Wanted Dead or a Wild', 'Sugar Rush', 'Le Bandit', 'Big Bass', 'Starlight Princess', 'Fruit Party'][i] : (i ? 'Option B, e.g. Below 100x' : 'Option A, e.g. Above 100x'), oninput:function(e){ opts[i] = e.target.value; }});
+        optBox.appendChild(field(kind === 'battle' ? 'Slot ' + (i + 1) : 'Option ' + 'AB'[i], kind === 'battle' && opts.length > 2 ? h('div', {class:'adm-row adm-row--tight'}, [inp, h('button', {type:'button', class:'adm-x', text:'×', title:'Remove', onclick:function(){ opts.splice(i, 1); drawOpts(); }})]) : inp));
+      });
+      if(kind === 'battle' && opts.length < 8) optBox.appendChild(h('div', {class:'adm-field'}, [h('span', {class:'adm-label', text:' '}), h('button', {type:'button', class:'adm-btn adm-btn--ghost', text:'+ Add a slot', onclick:function(){ opts.push(''); drawOpts(); }})]));
+    };
+    drawOpts();
     var msg = h('p', {class:'adm-hint'});
-    form.appendChild(h('div', {class:'adm-label', text:'New prediction'}));
-    form.appendChild(field('Question', title));
-    form.appendChild(h('div', {class:'adm-grid2'}, [field('Option A', a), field('Option B', b)]));
-    form.appendChild(h('button', {type:'button', class:'adm-btn', text:'Open prediction', onclick:function(){
-      if(!title.value.trim() || !a.value.trim() || !b.value.trim()){ msg.textContent = 'Fill in the question and both options.'; msg.className = 'adm-hint adm-err'; return; }
-      api('POST', '/admin/predictions/create', {title:title.value, a:a.value, b:b.value}).then(function(){ render(); })
-        .catch(function(e){ msg.textContent = e.code === 'one_at_a_time' ? 'Close the current prediction first (resolve or cancel it).' : 'Could not create it.'; msg.className = 'adm-hint adm-err'; });
+    form.appendChild(h('div', {class:'adm-label', text:'New prediction or slot battle'}));
+    form.appendChild(h('div', {class:'adm-row'}, [['prediction', 'Prediction (2 options)'], ['battle', '🎰 Slot battle (2 to 8 slots)']].map(function(k){
+      return h('button', {type:'button', class:'adm-btn' + (kind === k[0] ? '' : ' adm-btn--ghost'), text:k[1], onclick:function(){ state.predKind = k[0]; render(); }}); })));
+    form.appendChild(field(kind === 'battle' ? 'Title' : 'Question', title));
+    form.appendChild(optBox);
+    form.appendChild(h('button', {type:'button', class:'adm-btn', text:kind === 'battle' ? 'Open slot battle' : 'Open prediction', onclick:function(){
+      var list = opts.map(function(x){ return x.trim(); }).filter(Boolean);
+      if(!title.value.trim() || list.length < 2 || (kind !== 'battle' && list.length !== 2)){ msg.textContent = kind === 'battle' ? 'Write a title and at least 2 slots.' : 'Fill in the question and both options.'; msg.className = 'adm-hint adm-err'; return; }
+      api('POST', '/admin/predictions/create', {title:title.value, options:list, kind:kind}).then(function(){ render(); })
+        .catch(function(e){ msg.textContent = e.code === 'one_at_a_time' ? 'Close the current prediction or battle first (resolve or cancel it).' : e.code === 'bad_request' ? 'Check the options: 2 to 8, all different.' : 'Could not create it.'; msg.className = 'adm-hint adm-err'; });
     }}));
     form.appendChild(msg);
-    form.appendChild(h('p', {class:'adm-hint', text:'Players bet points on A or B. When you resolve it, the winners share the whole pool in proportion to their bets (no house cut). If nobody picked the winner, or you cancel it, everyone gets their points back.'}));
+    form.appendChild(h('p', {class:'adm-hint', text:kind === 'battle'
+      ? 'Viewers put points on the slot they think pays the most (Games page → Predictions). Play the slots on stream, then press “… won” on the winner: the players who picked it share the whole pool in proportion to their bets (no house cut). If nobody picked it, or you cancel, everyone gets their points back.'
+      : 'Players bet points on A or B. When you resolve it, the winners share the whole pool in proportion to their bets (no house cut). If nobody picked the winner, or you cancel it, everyone gets their points back.'}));
     body.appendChild(form);
     var list = h('div', {class:'adm-preds'}, [h('p', {class:'adm-muted', text:'Loading…'})]);
     body.appendChild(list);
@@ -474,7 +536,7 @@
     }).catch(function(){ list.innerHTML = ''; list.appendChild(h('p', {class:'adm-err', text:'Could not load the predictions.'})); });
   }
   function predCard(p){
-    var total = p.pools[0] + p.pools[1], info = h('p', {class:'adm-hint'});
+    var options = p.options || [p.opt_a, p.opt_b], total = p.pools.reduce(function(a, x){ return a + (x || 0); }, 0), info = h('p', {class:'adm-hint'});
     var act = function(path, body, ask){
       if(ask && !confirm(ask)) return;
       info.textContent = 'Working…'; info.className = 'adm-hint';
@@ -485,16 +547,17 @@
     var tools = [];
     if(p.status === 'open') tools.push(h('button', {type:'button', class:'adm-btn adm-btn--ghost', text:'Lock (stop bets)', onclick:function(){ act('/admin/predictions/lock'); }}));
     if(p.status === 'open' || p.status === 'locked'){
-      tools.push(h('button', {type:'button', class:'adm-btn', text:p.opt_a + ' won', onclick:function(){ act('/admin/predictions/resolve', {winner:0}, 'Resolve with "' + p.opt_a + '" as the winner? Points are paid out straight away.'); }}));
-      tools.push(h('button', {type:'button', class:'adm-btn', text:p.opt_b + ' won', onclick:function(){ act('/admin/predictions/resolve', {winner:1}, 'Resolve with "' + p.opt_b + '" as the winner? Points are paid out straight away.'); }}));
+      options.forEach(function(name, i){
+        tools.push(h('button', {type:'button', class:'adm-btn', text:name + ' won', onclick:function(){ act('/admin/predictions/resolve', {winner:i}, 'Resolve with "' + name + '" as the winner? Points are paid out straight away.'); }}));
+      });
       tools.push(h('button', {type:'button', class:'adm-btn adm-btn--danger', text:'Cancel & refund', onclick:function(){ act('/admin/predictions/cancel', null, 'Cancel this prediction and refund everyone?'); }}));
     }
     if((p.status === 'resolved' || p.status === 'cancelled') && p.unpaid > 0) tools.push(h('button', {type:'button', class:'adm-btn', text:'Finish payouts (' + p.unpaid + ' left)', onclick:function(){ act('/admin/predictions/payout'); }}));
     var label = {open:'Open', locked:'Locked', resolved:'Resolved', cancelled:'Cancelled'}[p.status] || p.status;
     return h('div', {class:'adm-card adm-pred'}, [
-      h('div', {class:'adm-pred-top'}, [h('span', {class:'adm-pill adm-pill--' + p.status, text:label}), h('b', {text:p.title})]),
-      h('div', {class:'adm-pred-opts'}, [0, 1].map(function(i){
-        return h('div', {class:'adm-pred-opt' + (p.winner === i ? ' is-winner' : '')}, [h('b', {text:(i ? p.opt_b : p.opt_a) + (p.winner === i ? ' ✓' : '')}), h('span', {text:fmt(p.pools[i]) + ' points · ' + p.counts[i] + ' players' + (total ? ' · ' + Math.round(p.pools[i] / total * 100) + '%' : '')})]);
+      h('div', {class:'adm-pred-top'}, [h('span', {class:'adm-pill adm-pill--' + p.status, text:label}), p.kind === 'battle' ? h('span', {class:'adm-pill', text:'🎰 Slot battle'}) : null, h('b', {text:p.title})]),
+      h('div', {class:'adm-pred-opts'}, options.map(function(name, i){
+        return h('div', {class:'adm-pred-opt' + (p.winner === i ? ' is-winner' : '')}, [h('b', {text:name + (p.winner === i ? ' ✓' : '')}), h('span', {text:fmt(p.pools[i]) + ' points · ' + p.counts[i] + ' players' + (total ? ' · ' + Math.round(p.pools[i] / total * 100) + '%' : '')})]);
       })),
       tools.length ? h('div', {class:'adm-row'}, tools) : null,
       info
@@ -607,7 +670,7 @@
       if(!r.redemptions.length) list.appendChild(h('p', {class:'adm-muted', text:filter === 'pending' ? 'Nothing to deliver. 🎉' : 'Nothing here yet.'}));
       r.redemptions.forEach(function(x){ list.appendChild(shopRow(x, r.points)); });
       body.appendChild(shopChatCard(r.settings));
-      body.appendChild(overlayCard(r.overlayKey));
+      body.appendChild(h('div', {class:'adm-card adm-muted'}, ['The OBS alert link (shop alerts and wheels on stream) is in the ', h('button', {type:'button', class:'adm-namelink', text:'Stream tab', onclick:function(){ state.tab = 'stream'; render(); }}), '.']));
     }); });
   }
   function shopRow(x, points){
@@ -682,6 +745,92 @@
       ]),
       msg
     ]);
+  }
+
+  /* ---------- slot requests ---------- */
+  var SLOT_FILTERS = [['pending', 'Queue'], ['played', 'Played'], ['skipped', 'Skipped'], ['all', 'All']];
+  function renderSlots(body){
+    var filter = state.slotFilter || 'pending';
+    loading(body, 'the slot requests', function(){ return api('GET', '/admin/slots?status=' + filter).then(function(r){
+      var st = r.settings, counts = {}; (r.counts || []).forEach(function(c){ counts[c.status] = c.c; });
+      counts.all = (counts.pending || 0) + (counts.played || 0) + (counts.skipped || 0);
+      var on = h('input', {type:'checkbox', checked:st.on}), price = h('input', {type:'text', inputmode:'numeric', value:st.price}), max = h('input', {type:'text', inputmode:'numeric', value:st.max});
+      var noteIn = h('input', {type:'text', value:st.note || '', maxlength:200, placeholder:'e.g. Only slots from Pragmatic Play, no bonus buys'}), msg = h('p', {class:'adm-hint'});
+      body.appendChild(h('div', {class:'adm-card'}, [
+        h('div', {class:'adm-label', text:'Requests'}),
+        h('label', {class:'adm-toggle adm-toggle--big'}, [on, h('span', {text:'Open: viewers can request slots on the site (/slot-requests/)'})]),
+        h('div', {class:'adm-grid3'}, [field('Price (' + r.points + ', 0 = free)', price), field('Requests in the queue per viewer', max), field('Note for viewers (optional)', noteIn)]),
+        h('div', {class:'adm-row', style:'margin-top:12px'}, [h('button', {type:'button', class:'adm-btn', text:'Save', onclick:function(){
+          api('POST', '/admin/slots/settings', {on:on.checked, price:num(price.value), max:num(max.value), note:noteIn.value}).then(function(){ note(msg, on.checked ? 'Saved. Requests are open.' : 'Saved. Requests are closed.', 'ok'); })
+            .catch(function(){ note(msg, 'Check the numbers (max 20 per viewer).', 'err'); });
+        }})]), msg
+      ]));
+      var list = h('div');
+      body.appendChild(h('div', {class:'adm-card'}, [
+        h('div', {class:'adm-label', text:'Requests'}),
+        h('div', {class:'adm-row'}, SLOT_FILTERS.map(function(f){
+          return h('button', {type:'button', class:'adm-btn ' + (filter === f[0] ? '' : 'adm-btn--ghost'), text:f[1] + ' (' + fmt(counts[f[0]] || 0) + ')', onclick:function(){ state.slotFilter = f[0]; render(); }});
+        })), list,
+        h('p', {class:'adm-hint', text:'“Played” moves it to the played list on the site. “Skip & refund” gives the viewer their points back (e.g. the slot isn’t available). The queue is shown in order, oldest first.'})
+      ]));
+      if(!r.requests.length) list.appendChild(h('p', {class:'adm-muted', text:filter === 'pending' ? 'The queue is empty.' : 'Nothing here yet.'}));
+      r.requests.forEach(function(x, i){
+        var info = h('p', {class:'adm-hint'});
+        var act = function(path, ask){ if(ask && !confirm(ask)) return; api('POST', path, {id:x.id}).then(function(){ render(); }).catch(function(e){ note(info, 'Failed (' + (e.code || 'error') + ').', 'err'); }); };
+        var tools = [];
+        if(x.status === 'pending'){
+          tools.push(h('button', {type:'button', class:'adm-btn', text:'✓ Played', onclick:function(){ act('/admin/slots/played'); }}));
+          tools.push(h('button', {type:'button', class:'adm-btn adm-btn--danger', text:x.cost ? 'Skip & refund' : 'Skip', onclick:function(){ act('/admin/slots/skip', 'Skip "' + x.slot + '"' + (x.cost ? ' and give ' + fmt(x.cost) + ' ' + r.points + ' back to ' + x.name : '') + '?'); }}));
+        }
+        if(x.status === 'played') tools.push(h('button', {type:'button', class:'adm-btn adm-btn--ghost', text:'Back to the queue', onclick:function(){ act('/admin/slots/undo'); }}));
+        var pill = {pending:['In queue', 'locked'], played:['Played', 'open'], skipped:['Skipped', 'cancelled']}[x.status] || [x.status, ''];
+        list.appendChild(h('div', {class:'adm-card adm-pred adm-shoprow'}, [
+          h('div', {class:'adm-pred-top'}, [h('span', {class:'adm-pill adm-pill--' + pill[1], text:filter === 'pending' ? '#' + (i + 1) : pill[0]}), h('b', {text:x.slot}), h('span', {class:'adm-muted', text:'—'}), nameLink(x.user, x.name)]),
+          h('p', {class:'adm-muted', style:'margin:0', text:(x.cost ? fmt(x.cost) + ' ' + r.points + ' · ' : 'free · ') + 'asked ' + when(x.ts) + ' (' + ago(x.ts) + ')' + (x.done_ts ? ' · ' + (x.status === 'played' ? 'played ' : 'skipped ') + when(x.done_ts) + (x.done_by ? ' by ' + x.done_by : '') : '')}),
+          tools.length ? h('div', {class:'adm-row'}, tools) : null, info
+        ]));
+      });
+    }); });
+  }
+
+  /* ---------- stream: wheel of fortune + OBS link ---------- */
+  function renderStream(body){
+    loading(body, 'the stream tools', function(){ return Promise.all([api('GET', '/admin/wheel'), api('GET', '/admin/shop?status=pending')]).then(function(rr){
+      var presets = rr[0].presets || [], cur = state.wheel || (presets[0] ? clone(presets[0]) : {name:'Wheel of fortune', items:['Gates of Olympus', 'Sweet Bonanza', 'Sugar Rush', 'Wanted Dead or a Wild', 'Le Bandit', 'Big Bass Splash']});
+      state.wheel = cur;
+      var name = h('input', {type:'text', value:cur.name, maxlength:60, oninput:function(e){ cur.name = e.target.value; }});
+      var items = h('textarea', {rows:8, placeholder:'One option per line', oninput:function(e){ cur.items = e.target.value.split('\n').map(function(x){ return x.trim(); }).filter(Boolean); count.textContent = cur.items.length + ' options'; }}, [cur.items.join('\n')]);
+      var count = h('small', {class:'adm-hint', text:cur.items.length + ' options'}), msg = h('p', {class:'adm-hint'}), result = h('div', {class:'adm-wheel-result'});
+      var pick = h('select', {onchange:function(e){ var p = presets[Number(e.target.value)]; if(p){ state.wheel = clone(p); render(); } }},
+        [h('option', {value:'', text:presets.length ? 'Load a saved wheel…' : 'No saved wheels yet'})].concat(presets.map(function(p, i){ return h('option', {value:i, text:p.name + ' (' + p.items.length + ')'}); })));
+      var savePresets = function(list, okText){ return api('POST', '/admin/wheel/save', {presets:list}).then(function(r){ presets = r.presets; note(msg, okText, 'ok'); setTimeout(render, 600); }).catch(function(){ note(msg, 'Could not save.', 'err'); }); };
+      body.appendChild(h('div', {class:'adm-card'}, [
+        h('div', {class:'adm-label', text:'🎡 Wheel of fortune'}),
+        h('p', {class:'adm-muted', style:'margin:0 0 10px', text:'Spins a wheel on the stream (OBS alert below) with your options and stops on a random one, picked by the server. Use it for slot picks, bonus buys, punishments, anything.'}),
+        h('div', {class:'adm-grid2'}, [field('Saved wheels', pick), field('Title (shown on stream)', name)]),
+        field('Options (one per line, 2 to 60; write one twice to make it twice as likely)', items), count,
+        h('div', {class:'adm-row', style:'margin-top:12px'}, [
+          h('button', {type:'button', class:'adm-btn', text:'🎡 Spin on stream', onclick:function(){
+            if(cur.items.length < 2) return note(msg, 'Write at least 2 options.', 'err');
+            note(msg, 'Spinning…');
+            api('POST', '/admin/wheel/spin', {title:cur.name, items:cur.items}).then(function(r){
+              note(msg, 'Sent to OBS. The wheel stops in about 10 seconds.', 'ok');
+              result.innerHTML = ''; result.appendChild(h('span', {text:'Result: '})); result.appendChild(h('b', {text:r.result}));
+            }).catch(function(e){ note(msg, e.code === 'need_two' ? 'Write at least 2 options.' : 'Could not spin.', 'err'); });
+          }}),
+          h('button', {type:'button', class:'adm-btn adm-btn--ghost', text:'Save this wheel', onclick:function(){
+            if(cur.items.length < 2) return note(msg, 'Write at least 2 options.', 'err');
+            var list = presets.filter(function(p){ return p.name !== cur.name; }).concat([{name:cur.name, items:cur.items}]);
+            savePresets(list, 'Saved as "' + cur.name + '".');
+          }}),
+          presets.some(function(p){ return p.name === cur.name; }) ? h('button', {type:'button', class:'adm-btn adm-btn--danger', text:'Delete saved wheel', onclick:function(){
+            if(!confirm('Delete the saved wheel "' + cur.name + '"?')) return;
+            savePresets(presets.filter(function(p){ return p.name !== cur.name; }), 'Deleted.');
+          }}) : null
+        ]), msg, result
+      ]));
+      body.appendChild(overlayCard(rr[1].overlayKey));
+    }); });
   }
 
   /* ---------- daily reward ---------- */
@@ -930,8 +1079,44 @@
       ]));
       var socialsBox = h('div', {class:'adm-card'}, [h('div', {class:'adm-label', text:'Social links (Home and Community page)'})]);
       body.appendChild(socialsBox);
+      var lbBox = h('div', {class:'adm-card'}, [h('div', {class:'adm-label', text:'Leaderboard prizes (this month)'})]);
+      body.appendChild(lbBox);
+      loading(lbBox, 'the leaderboard', function(){ return api('GET', '/admin/leaderboard').then(function(lr){ leaderboardEditor(lbBox, lr); }); });
+      var dcBox = h('div', {class:'adm-card'}, [h('div', {class:'adm-label', text:'Discord notifications'})]);
+      body.appendChild(dcBox);
+      loading(dcBox, 'Discord', function(){ return api('GET', '/admin/discord').then(function(dr){ discordEditor(dcBox, dr); }); });
       loading(socialsBox, 'the social links', function(){ return api('GET', '/admin/socials').then(function(sr){ socialsEditor(socialsBox, sr); }); });
     }); });
+  }
+  function leaderboardEditor(box, lr){
+    var inputs = [0, 1, 2].map(function(i){ return h('input', {type:'text', value:lr.prizes[i] || '', maxlength:80, placeholder:['e.g. 10,000 barrotes', 'e.g. 5,000 barrotes', 'e.g. 2,500 barrotes'][i]}); });
+    var noteIn = h('input', {type:'text', value:lr.note || '', maxlength:200, placeholder:'e.g. Prizes are paid in the first stream of the month.'}), msg = h('p', {class:'adm-hint'});
+    var top = (lr.month.rows || []).slice(0, 5);
+    box.appendChild(h('p', {class:'adm-muted', style:'margin:0 0 10px', text:'The “This month” board on /leaderboard/ ranks the players by points won in the games and predictions this month. It starts again on the 1st. Prizes are optional and shown on top of the board; you pay them yourself (Players tab → give points).'}));
+    box.appendChild(h('div', {class:'adm-grid3'}, [field('🥇 1st', inputs[0]), field('🥈 2nd', inputs[1]), field('🥉 3rd', inputs[2])]));
+    box.appendChild(field('Note (optional)', noteIn));
+    box.appendChild(h('div', {class:'adm-row', style:'margin-top:12px'}, [h('button', {type:'button', class:'adm-btn', text:'Save prizes', onclick:function(){
+      api('POST', '/admin/leaderboard/save', {prizes:inputs.map(function(i){ return i.value; }), note:noteIn.value}).then(function(){ note(msg, 'Saved.', 'ok'); }).catch(function(){ note(msg, 'Could not save.', 'err'); });
+    }}), h('a', {class:'adm-link', href:'/leaderboard/', target:'_blank', rel:'noopener', text:'Open the leaderboard ↗'})]));
+    box.appendChild(msg);
+    box.appendChild(h('span', {class:'adm-label', style:'margin-top:14px', text:'Top 5 right now'}));
+    box.appendChild(table(['#', 'Player', 'Points won', 'Bets'], top.map(function(x, i){ return [String(i + 1), nameLink(x.user, x.name), '+' + fmt(x.net), fmt(x.bets)]; }), 'Nobody is up this month yet.'));
+    if(lr.month.lastMonth && lr.month.lastMonth.top.length) box.appendChild(h('p', {class:'adm-hint', text:'Last month: ' + lr.month.lastMonth.top.map(function(x, i){ return (i + 1) + '. ' + x.name + ' (+' + fmt(x.net) + ')'; }).join(' · ')}));
+  }
+  function discordEditor(box, dr){
+    var msg = h('p', {class:'adm-hint'});
+    var tog = function(k, label){ return h('label', {class:'adm-toggle'}, [h('input', {type:'checkbox', checked:dr[k], disabled:!dr.team, onchange:function(e){ dr[k] = e.target.checked; api('POST', '/admin/discord/save', {shop:dr.shop, slots:dr.slots, giveaways:dr.giveaways}).then(function(){ note(msg, 'Saved.', 'ok'); }); }}), h('span', {text:label})]); };
+    var test = function(which){ note(msg, 'Sending…'); api('POST', '/admin/discord/test', {which:which}).then(function(){ note(msg, 'Sent. Check the channel.', 'ok'); })
+      .catch(function(e){ note(msg, e.code === 'not_configured' ? 'That webhook isn’t set up yet (see below).' : 'Discord didn’t accept it. Check the webhook link.', 'err'); }); };
+    box.appendChild(h('div', {class:'adm-grid2'}, [
+      h('div', {}, [h('b', {text:(dr.team ? '✅' : '⚪') + ' Team channel (private)'}), h('p', {class:'adm-hint', text:dr.team ? 'Posts when:' : 'Not set up: add DISCORD_WEBHOOK to the games Worker.'}),
+        h('div', {class:'adm-radios'}, [tog('shop', 'someone redeems a shop item on the site'), tog('slots', 'someone requests a slot'), tog('giveaways', 'a giveaway winner is drawn')]),
+        h('button', {type:'button', class:'adm-btn adm-btn--ghost', style:'margin-top:10px', text:'Send a test', disabled:!dr.team, onclick:function(){ test('team'); }})]),
+      h('div', {}, [h('b', {text:(dr.offers ? '✅' : '⚪') + ' Offers channel (public)'}), h('p', {class:'adm-hint', text:dr.offers ? 'Posts a card when you add a new offer in the Offers tab.' : 'Not set up: add DISCORD_WEBHOOK_OFFERS to the games Worker.'}),
+        h('button', {type:'button', class:'adm-btn adm-btn--ghost', style:'margin-top:10px', text:'Send a test', disabled:!dr.offers, onclick:function(){ test('offers'); }})])
+    ]));
+    box.appendChild(msg);
+    box.appendChild(h('p', {class:'adm-hint', text:'How to set it up: in Discord, open the channel settings → Integrations → Webhooks → New Webhook → Copy Webhook URL. In Cloudflare, open the oscolderst-games Worker → Settings → Variables and Secrets → Add → type Secret, name DISCORD_WEBHOOK (or DISCORD_WEBHOOK_OFFERS), paste the link → Deploy. Treat the link like a password.'}));
   }
   var DEFAULT_SOCIALS = [
     {network:'twitch', url:'https://www.twitch.tv/oscolderst', handle:'twitch.tv/oscolderst', desc:'Live slots and bonus hunt streams.', on:true},
@@ -977,7 +1162,8 @@
     'prediction.cancel':'Cancelled prediction', 'giveaway.create':'Started giveaway', 'giveaway.close':'Closed giveaway', 'giveaway.draw':'Drew winner', 'giveaway.redraw':'Re-drew winner', 'giveaway.cancel':'Cancelled giveaway', 'giveaway.hide':'Removed giveaway from site', 'giveaway.show':'Showed giveaway again',
     'daily.save':'Changed daily reward', 'daily.reset':'Reset daily reward', 'games.save':'Changed games', 'player.points':'Moved points', 'player.ban':'Banned player', 'player.unban':'Unbanned player',
     'banner.on':'Banner on', 'banner.off':'Banner off', 'theme':'Changed theme', 'socials.save':'Saved social links',
-    'shop.done':'Delivered shop item', 'shop.undo':'Shop item back to pending', 'shop.refund':'Refunded shop item', 'shop.settings':'Changed shop chat message', 'overlay.newkey':'New OBS alert link'};
+    'battle.create':'Opened slot battle', 'leaderboard.save':'Changed leaderboard prizes', 'slots.settings':'Changed slot requests', 'slots.played':'Played requested slot', 'slots.skip':'Skipped requested slot',
+    'wheel.save':'Saved wheels', 'wheel.spin':'Spun the wheel', 'shop.done':'Delivered shop item', 'shop.undo':'Shop item back to pending', 'shop.refund':'Refunded shop item', 'shop.settings':'Changed shop chat message', 'overlay.newkey':'New OBS alert link'};
   function renderLog(body){
     loading(body, 'the log', function(){ return api('GET', '/admin/log').then(function(r){
       body.appendChild(h('div', {class:'adm-card'}, [h('div', {class:'adm-label', text:'Last 200 changes'}),

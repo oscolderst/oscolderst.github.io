@@ -584,6 +584,8 @@ const today = () => new Date().toISOString().slice(0, 10);
 /* Routes handled before the player login check. Returns a Response or null. */
 async function handleExtras(req, env, path, json, limits) {
   await setupExtras(env);
+  const v18 = await handleV18Public(req, env, path, json, limits);
+  if (v18) return v18;
 
   /* ---- is the stream live? (cached for a minute) ---- */
   if (path === '/live' && req.method === 'GET') {
@@ -680,7 +682,7 @@ async function handleExtras(req, env, path, json, limits) {
     if (!admin) return json({ error: 'unauthorized' }, 401);
     const body = req.method === 'POST' ? await req.json().catch(() => ({})) : {};
 
-    if (path === '/admin/me') return json({ name: admin.name, github: !!env.GITHUB_TOKEN, live: !!env.TWITCH_CLIENT_SECRET });
+    if (path === '/admin/me') return json({ name: admin.name, github: !!env.GITHUB_TOKEN, live: !!env.TWITCH_CLIENT_SECRET, discord: !!env.DISCORD_WEBHOOK, discordOffers: !!env.DISCORD_WEBHOOK_OFFERS });
 
     if (path === '/admin/offers' && req.method === 'GET') {
       const f = await gh(env, 'GET', OFFERS_PATH);
@@ -691,12 +693,21 @@ async function handleExtras(req, env, path, json, limits) {
     if (path === '/admin/offers/save' && req.method === 'POST') {
       const clean = cleanOffers(body.offers);
       if (clean.error) return json({ error: 'invalid', detail: clean.error }, 400);
+      // offers that weren't in the file before are new: date them (for the "New" badge) and announce them
+      let oldIds = null;
+      const prev = await gh(env, 'GET', OFFERS_PATH);
+      if (prev.ok) { try { oldIds = new Set((JSON.parse(b64decode((await prev.json()).content)).offers || []).map(o => o.id)); } catch (e) {} }
+      const fresh = oldIds ? clean.offers.filter(o => !oldIds.has(o.id)) : [];
+      for (const o of fresh) if (!o.added) o.added = lisbonDay(Date.now());
       const content = JSON.stringify({ offers: clean.offers }, null, 2) + '\n';
       const r = await gh(env, 'PUT', OFFERS_PATH, { message: 'Update offers (admin: ' + admin.name + ')', content: b64encode(content), sha: body.sha });
       if (r.status === 409 || r.status === 422) return json({ error: 'conflict' }, 409);
       if (!r.ok) return json({ error: 'github', status: r.status }, 502);
       await logAdmin(env, admin, 'offers.save', clean.offers.length + ' offers: ' + clean.offers.map(o => o.name).join(', '));
-      return json({ ok: true, sha: (await r.json()).content.sha });
+      const sha = (await r.json()).content.sha;
+      for (const o of fresh) await discord(env, 'offers', { embeds: [{ title: '🆕 New offer: ' + o.name, description: (o.tagline || '') + '\n\n18+ · T&C apply', url: SITE_URL + '/offers/', color: 0xffb648, ...(absUrl(o.image) ? { thumbnail: { url: absUrl(o.image) } } : {}) }] });
+      const pages = await ensureReviewPages(env, fresh, admin).catch(() => []);
+      return json({ ok: true, sha, fresh: fresh.map(o => o.id), pages });
     }
     if (path === '/admin/image' && req.method === 'POST') {
       const data = typeof body.data === 'string' ? body.data.replace(/^data:[^,]+,/, '') : '';
@@ -727,22 +738,28 @@ async function handleExtras(req, env, path, json, limits) {
 
     const extra = await handleAdminExtras(req, env, path, json, limits, admin, body);
     if (extra) return extra;
+    const extra18 = await handleV18Admin(req, env, path, json, limits, admin, body);
+    if (extra18) return extra18;
     if (path === '/admin/predictions' && req.method === 'GET') {
       const list = (await env.DB.prepare('SELECT * FROM predictions ORDER BY id DESC LIMIT 10').all()).results;
       for (const p of list) {
         const s = await env.DB.prepare('SELECT option, COUNT(*) AS c, SUM(amount) AS a, SUM(CASE WHEN paid = 0 THEN 1 ELSE 0 END) AS unpaid FROM pred_entries WHERE pred_id = ? GROUP BY option').bind(p.id).all();
-        p.pools = [0, 0]; p.counts = [0, 0]; p.unpaid = 0;
+        p.options = predOptions(p); p.kind = p.kind || 'prediction';
+        p.pools = p.options.map(() => 0); p.counts = p.options.map(() => 0); p.unpaid = 0;
         for (const r of s.results) { p.pools[r.option] = r.a; p.counts[r.option] = r.c; p.unpaid += r.unpaid; }
       }
       return json({ predictions: list });
     }
     if (path === '/admin/predictions/create' && req.method === 'POST') {
-      const title = String(body.title || '').trim().slice(0, 120), a = String(body.a || '').trim().slice(0, 40), b = String(body.b || '').trim().slice(0, 40);
-      if (!title || !a || !b) return json({ error: 'bad_request' }, 400);
+      // 2 options (a, b) or, for a slot battle, a list of 2 to 8 options
+      const title = String(body.title || '').trim().slice(0, 120);
+      const options = (Array.isArray(body.options) ? body.options : [body.a, body.b]).map(x => String(x || '').trim().slice(0, 40)).filter(Boolean);
+      if (!title || options.length < 2 || options.length > 8 || new Set(options.map(x => x.toLowerCase())).size !== options.length) return json({ error: 'bad_request' }, 400);
       const busy = await env.DB.prepare("SELECT id FROM predictions WHERE status IN ('open', 'locked') LIMIT 1").first();
       if (busy) return json({ error: 'one_at_a_time' }, 409);
-      await env.DB.prepare("INSERT INTO predictions (title, opt_a, opt_b, status, created) VALUES (?, ?, ?, 'open', ?)").bind(title, a, b, Date.now()).run();
-      await logAdmin(env, admin, 'prediction.create', title + ' (' + a + ' / ' + b + ')');
+      const kind = body.kind === 'battle' ? 'battle' : 'prediction';
+      await env.DB.prepare("INSERT INTO predictions (title, opt_a, opt_b, opts, kind, status, created) VALUES (?, ?, ?, ?, ?, 'open', ?)").bind(title, options[0], options[1], JSON.stringify(options), kind, Date.now()).run();
+      await logAdmin(env, admin, kind === 'battle' ? 'battle.create' : 'prediction.create', title + ' (' + options.join(' / ') + ')');
       return json({ ok: true });
     }
     const pid = Number(body.id);
@@ -757,10 +774,10 @@ async function handleExtras(req, env, path, json, limits) {
       }
       if (path === '/admin/predictions/resolve' || path === '/admin/predictions/cancel') {
         if (p.status !== 'open' && p.status !== 'locked') return json({ error: 'already_closed' }, 409);
-        const cancel = path.endsWith('cancel'), winner = Number(body.winner);
-        if (!cancel && winner !== 0 && winner !== 1) return json({ error: 'bad_request' }, 400);
+        const cancel = path.endsWith('cancel'), winner = Number(body.winner), opts = predOptions(p);
+        if (!cancel && !(Number.isInteger(winner) && winner >= 0 && winner < opts.length)) return json({ error: 'bad_request' }, 400);
         await env.DB.prepare('UPDATE predictions SET status = ?, winner = ?, closed = COALESCE(closed, ?) WHERE id = ?').bind(cancel ? 'cancelled' : 'resolved', cancel ? null : winner, Date.now(), pid).run();
-        await logAdmin(env, admin, cancel ? 'prediction.cancel' : 'prediction.resolve', p.title + (cancel ? ' (refunded)' : ': ' + (winner === 0 ? p.opt_a : p.opt_b) + ' won'));
+        await logAdmin(env, admin, cancel ? 'prediction.cancel' : 'prediction.resolve', p.title + (cancel ? ' (refunded)' : ': ' + opts[winner] + ' won'));
         return json(await payPrediction(env, pid));
       }
       if (path === '/admin/predictions/payout') return json(await payPrediction(env, pid));
@@ -772,15 +789,18 @@ async function handleExtras(req, env, path, json, limits) {
 
 /* Routes for logged-in players. Returns a Response or null. */
 async function handlePlayerExtras(req, env, path, json, limits, user) {
+  const v18 = await handleV18Player(req, env, path, json, limits, user);
+  if (v18) return v18;
   /* ---- my StreamElements shop redemptions (for the "you redeemed…" pop-up and support tickets) ---- */
   if (path === '/shop/redemptions' && req.method === 'GET') {
     const shop = await shopRedemptions(env, 20000).catch(() => ({ ok: false, list: [] }));
     const since = Date.now() - 60 * 864e5;
     const onSE = shop.list.filter(x => x.u === user.login && (!x.t || x.t > since))
       .map(x => ({ id: x.id, ref: redemptionRef(x), item: x.n, cost: x.c, ts: x.t }));
-    const onSite = (await env.DB.prepare("SELECT id, ref, item, cost, ts, status FROM shop_redemptions WHERE user = ? AND ts > ? AND status != 'refunded' ORDER BY id DESC LIMIT 20").bind(user.login, since).all()).results
-      .map(x => ({ id: 'site-' + x.id, ref: x.ref, item: x.item, cost: x.cost, ts: x.ts, site: true, status: x.status }));
-    return json({ ok: shop.ok, redemptions: onSite.concat(onSE).sort((a, b) => b.ts - a.ts).slice(0, 20) });
+    const all = new URL(req.url).searchParams.get('all') === '1';    // "My redemptions" on the Shop page: refunded ones too
+    const onSite = (await env.DB.prepare("SELECT id, ref, item, cost, ts, status, done_ts FROM shop_redemptions WHERE user = ? AND ts > ?" + (all ? '' : " AND status != 'refunded'") + ' ORDER BY id DESC LIMIT ' + (all ? 50 : 20)).bind(user.login, since).all()).results
+      .map(x => ({ id: 'site-' + x.id, ref: x.ref, item: x.item, cost: x.cost, ts: x.ts, site: true, status: x.status, done: x.done_ts || null }));
+    return json({ ok: shop.ok, redemptions: onSite.concat(onSE).sort((a, b) => b.ts - a.ts).slice(0, all ? 50 : 20) });
   }
 
   /* ---- redeem a shop item on the site: points are taken through StreamElements, the team delivers it ---- */
@@ -809,6 +829,9 @@ async function handlePlayerExtras(req, env, path, json, limits, user) {
       const points = await pointsName(env);
       await env.DB.prepare('INSERT INTO alerts (type, data, ts) VALUES (?, ?, ?)').bind('redeem', JSON.stringify({ user: user.name, item: it.name, cost: it.cost, image: it.thumb, points }), now).run();
       await shopChat(env, user.name, it, points).catch(() => {});
+      await discord(env, 'shop', { embeds: [{ title: '🛒 #' + ref + ' — ' + it.name, url: SITE_URL + '/admin/', color: 0x3ddc84,
+        description: 'Redeemed by **' + user.name + '** (twitch.tv/' + user.login + ') for ' + it.cost.toLocaleString('en-US') + ' ' + points + '.',
+        fields: it.input.map((f, k) => ({ name: f, value: input[k] || '—', inline: false })).slice(0, 5) }] });
       return json({ redemption: { ref, item: it.name, cost: it.cost, ts: now, site: true, status: 'pending' }, balance: debit.balance });
     } finally { await unlock(env, user.login); }
   }
@@ -873,11 +896,12 @@ async function handlePlayerExtras(req, env, path, json, limits, user) {
   if (path === '/predictions/bet' && req.method === 'POST') {
     const body = await req.json().catch(() => ({}));
     const id = Number(body.id), option = Number(body.option), amount = Number(body.amount);
-    if ((option !== 0 && option !== 1) || !Number.isInteger(amount) || amount < limits.min || amount > limits.max) return json({ error: 'bad_bet', limits }, 400);
+    if (!Number.isInteger(option) || option < 0 || option > 7 || !Number.isInteger(amount) || amount < limits.min || amount > limits.max) return json({ error: 'bad_bet', limits }, 400);
     if (!(await lock(env, user.login))) return json({ error: 'busy' }, 429);
     try {
       const p = await env.DB.prepare('SELECT * FROM predictions WHERE id = ?').bind(id).first();
       if (!p || p.status !== 'open') return json({ error: 'prediction_closed' }, 409);
+      if (option >= predOptions(p).length) return json({ error: 'bad_bet', limits }, 400);
       const mine = await env.DB.prepare('SELECT * FROM pred_entries WHERE pred_id = ? AND user = ?').bind(id, user.login).first();
       if (mine && mine.option !== option) return json({ error: 'other_side' }, 409);
       if (mine && mine.amount + amount > limits.max) return json({ error: 'bad_bet', limits }, 400);
@@ -959,7 +983,7 @@ function applyGameSettings(limits, g) {
   if (Array.isArray(g.disabled)) limits.disabled = g.disabled.filter(x => GAME_IDS.includes(x));
 }
 /* Blocks banned players and games turned off in the admin panel, before any points move. */
-const GATED = { '/play': 'body', '/blackjack/deal': 'blackjack', '/mines/start': 'mines', '/crash/start': 'crash', '/predictions/bet': null, '/daily/claim': null, '/giveaway/enter': null, '/shop/redeem': null };
+const GATED = { '/play': 'body', '/blackjack/deal': 'blackjack', '/mines/start': 'mines', '/crash/start': 'crash', '/predictions/bet': null, '/daily/claim': null, '/giveaway/enter': null, '/shop/redeem': null, '/slots/request': null };
 async function playerGate(req, env, path, limits, user) {
   if (req.method !== 'POST' || !(path in GATED)) return null;
   if (await env.DB.prepare('SELECT 1 FROM bans WHERE user = ?').bind(user.login).first()) return { error: 'banned' };
@@ -1267,6 +1291,7 @@ async function handleAdminExtras(req, env, path, json, limits, admin, body) {
       await env.DB.prepare("UPDATE giveaways SET status = 'drawn', winner = ?, winner_name = ?, drawn = ?, closed = COALESCE(closed, ?) WHERE id = ?").bind(w.user, w.name, Date.now(), Date.now(), g.id).run();
       await logAdmin(env, admin, g.winner ? 'giveaway.redraw' : 'giveaway.draw', g.title + ': ' + w.name + ' won (' + pool.length + ' in the draw)');
       await wheelAlert(env, g, pool, w);
+      await discord(env, 'giveaways', { embeds: [{ title: '🏆 ' + g.title + ': ' + w.name + ' won', description: (g.prize ? 'Prize: ' + g.prize + '\n' : '') + pool.length + ' players in the draw' + (g.winner ? ' (re-draw)' : '') + '. twitch.tv/' + w.user, color: 0xffb648 }] });
       return json({ ok: true, winner: w, pool: pool.length, reveal: WHEEL_REVEAL_MS });
     }
     if (path === '/admin/giveaways/wheel') {
@@ -1428,22 +1453,22 @@ async function currentPrediction(env, user, limits) {
   if (!p) p = await env.DB.prepare("SELECT * FROM predictions WHERE status IN ('resolved', 'cancelled') AND closed > ? ORDER BY id DESC LIMIT 1").bind(Date.now() - 3 * 864e5).first();
   if (!p) return null;
   const s = await env.DB.prepare('SELECT option, COUNT(*) AS c, SUM(amount) AS a FROM pred_entries WHERE pred_id = ? GROUP BY option').bind(p.id).all();
-  const pools = [0, 0], counts = [0, 0];
+  const options = predOptions(p), pools = options.map(() => 0), counts = options.map(() => 0);
   for (const r of s.results) { pools[r.option] = r.a; counts[r.option] = r.c; }
   let mine = null;
   if (user && user.login && user.type !== 'admin') {
     const m = await env.DB.prepare('SELECT option, amount, payout, paid FROM pred_entries WHERE pred_id = ? AND user = ?').bind(p.id, user.login).first();
     if (m) mine = m;
   }
-  return { id: p.id, title: p.title, options: [p.opt_a, p.opt_b], status: p.status, winner: p.winner, pools, counts, mine, created: p.created };
+  return { id: p.id, title: p.title, options, kind: p.kind || 'prediction', status: p.status, winner: p.winner, pools, counts, mine, created: p.created };
 }
 /* Pays (or refunds) up to 20 entries per call; the admin panel calls again until none are left. */
 async function payPrediction(env, pid) {
   const p = await env.DB.prepare('SELECT * FROM predictions WHERE id = ?').bind(pid).first();
   if (!p || (p.status !== 'resolved' && p.status !== 'cancelled')) return { error: 'not_closed' };
   const s = await env.DB.prepare('SELECT option, SUM(amount) AS a FROM pred_entries WHERE pred_id = ? GROUP BY option').bind(pid).all();
-  const pools = [0, 0]; for (const r of s.results) pools[r.option] = r.a;
-  const total = pools[0] + pools[1], refund = p.status === 'cancelled' || !pools[p.winner];
+  const opts = predOptions(p), pools = opts.map(() => 0); for (const r of s.results) pools[r.option] = r.a;
+  const total = pools.reduce((a, x) => a + x, 0), refund = p.status === 'cancelled' || !pools[p.winner];
   const batch = (await env.DB.prepare('SELECT * FROM pred_entries WHERE pred_id = ? AND paid = 0 LIMIT 20').bind(pid).all()).results;
   let failed = 0;
   for (const e of batch) {
@@ -1452,7 +1477,7 @@ async function payPrediction(env, pid) {
     await env.DB.batch([
       env.DB.prepare('UPDATE pred_entries SET paid = 1, payout = ? WHERE pred_id = ? AND user = ?').bind(payout, pid, e.user),
       env.DB.prepare("INSERT INTO bets (user, name, game, bet, payout, mult, detail, status, ts) VALUES (?, ?, 'prediction', ?, ?, ?, ?, 'ok', ?)")
-        .bind(e.user, e.name, e.amount, payout, round4(payout / e.amount), JSON.stringify({ title: p.title, pick: e.option === 0 ? p.opt_a : p.opt_b, outcome: refund ? 'refund' : e.option === p.winner ? 'won' : 'lost' }), Date.now())
+        .bind(e.user, e.name, e.amount, payout, round4(payout / e.amount), JSON.stringify({ title: p.title, pick: opts[e.option], outcome: refund ? 'refund' : e.option === p.winner ? 'won' : 'lost' }), Date.now())
     ]);
   }
   const left = await env.DB.prepare('SELECT COUNT(*) AS c FROM pred_entries WHERE pred_id = ? AND paid = 0').bind(pid).first();
@@ -1549,9 +1574,345 @@ function cleanOffers(list) {
       const items = o.extra.items.slice(0, 10).map(i => ({ b: str(i.b, 80), t: str(i.t, 300) })).filter(i => i.b || i.t);
       if (items.length) extra = { title: str(o.extra.title, 60), items };
     }
-    out.push({ id, name: str(o.name, 40) || id, image, badge: str(o.badge, 12), glow: /^\d{1,3},\s*\d{1,3},\s*\d{1,3}$/.test(glow) ? glow : '',
+    const day = v => /^\d{4}-\d{2}-\d{2}$/.test(str(v, 10)) ? str(v, 10) : '';
+    const rv = o.review && typeof o.review === 'object' ? o.review : {}, list = (v, n, max) => (Array.isArray(v) ? v : []).map(x => str(x, max)).filter(Boolean).slice(0, n);
+    const rating = Math.round(Number(rv.rating) * 2) / 2;
+    const review = { rating: rating >= 1 && rating <= 5 ? rating : 0, summary: str(rv.summary, 1200), pros: list(rv.pros, 6, 120), cons: list(rv.cons, 6, 120),
+      licence: str(rv.licence, 80), payout: str(rv.payout, 80), support: str(rv.support, 80) };
+    const item = { id, name: str(o.name, 40) || id, image, badge: str(o.badge, 12), glow: /^\d{1,3},\s*\d{1,3},\s*\d{1,3}$/.test(glow) ? glow : '',
       tagline: str(o.tagline, 80), bigLabel: str(o.bigLabel, 30), big: str(o.big, 16), code: str(o.code, 30), rows,
-      payments: [...new Set((Array.isArray(o.payments) ? o.payments : []).filter(p => OFFER_PAYMENTS.includes(p)))], link, extra, fine: str(o.fine, 120) });
+      payments: [...new Set((Array.isArray(o.payments) ? o.payments : []).filter(p => OFFER_PAYMENTS.includes(p)))], link, extra, fine: str(o.fine, 120) };
+    if (day(o.added)) item.added = day(o.added);
+    if (day(o.ends)) item.ends = day(o.ends);
+    if (review.rating || review.summary || review.pros.length || review.cons.length || review.licence || review.payout || review.support) item.review = review;
+    out.push(item);
   }
   return { offers: out };
+}
+
+/* =====================================================================================
+ * v18: leaderboards, slot requests, slot battles (predictions with more options), wheel of fortune,
+ * Discord notifications, offer dates (New / Ends soon) and casino review pages.
+ * Extra settings (optional, add them as secrets in Cloudflare):
+ *   DISCORD_WEBHOOK         secret  webhook of a private team channel: new shop redemptions, slot requests, giveaway winners
+ *   DISCORD_WEBHOOK_OFFERS  secret  webhook of a public channel: a post when a new offer is added in the admin panel
+ * ===================================================================================== */
+const SLOTS_DEFAULT = { on: false, price: 500, max: 1, note: '' };
+const LB_HIDE = ['streamelements', 'nightbot', 'moobot', 'streamlabs', 'fossabot', 'wizebot', 'sery_bot', 'botrixoficial'];
+const SITE_URL = 'https://oscolderst.com';
+
+let v18Ready = false;
+async function setupV18(env) {
+  if (v18Ready) return;
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS slot_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, user TEXT, name TEXT, slot TEXT, cost INTEGER, status TEXT, ts INTEGER, done_ts INTEGER, done_by TEXT)').run();
+  for (const q of ['ALTER TABLE predictions ADD COLUMN opts TEXT', 'ALTER TABLE predictions ADD COLUMN kind TEXT'])
+    await env.DB.prepare(q).run().catch(() => {});
+  v18Ready = true;
+}
+
+/* ---------- Discord ---------- */
+async function discord(env, which, payload) {
+  const url = which === 'offers' ? env.DISCORD_WEBHOOK_OFFERS : env.DISCORD_WEBHOOK;
+  if (!url || !/^https:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/webhooks\//.test(url)) return false;
+  const on = SETTINGS.v.discord || {};
+  if (which !== 'offers' && which !== 'test' && on[which] === false) return false;
+  try {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'OSCOLDERST', allowed_mentions: { parse: [] }, ...payload }) });
+    return r.ok;
+  } catch (e) { return false; }
+}
+const absUrl = u => /^https:\/\//.test(u || '') ? u : u ? SITE_URL + u : '';
+
+/* ---------- predictions with 2 to 8 options (slot battles) ---------- */
+function predOptions(p) {
+  if (p.opts) { try { const o = JSON.parse(p.opts); if (Array.isArray(o) && o.length >= 2) return o.map(String); } catch (e) {} }
+  return [p.opt_a, p.opt_b];
+}
+
+/* ---------- leaderboards ---------- */
+function lisbonMonthStart(ym) {                       // ms of 00:00 in Portugal on the 1st of month "YYYY-MM"
+  let t = Date.parse(ym + '-01T00:00:00Z');
+  if (lisbonDay(t - 3600e3).slice(0, 7) === ym) t -= 3600e3;    // summer time: midnight is 23:00 UTC
+  return t;
+}
+function monthShift(ym, n) { const d = new Date(Date.parse(ym + '-15T12:00:00Z')); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 7); }
+async function monthBoard(env, ym, limit) {
+  const from = lisbonMonthStart(ym), to = lisbonMonthStart(monthShift(ym, 1));
+  return (await env.DB.prepare("SELECT user, MAX(name) AS name, SUM(payout - bet) AS net, SUM(bet) AS wagered, COUNT(*) AS bets FROM bets WHERE status = 'ok' AND ts >= ? AND ts < ? AND user NOT IN (SELECT user FROM bans) GROUP BY user HAVING SUM(payout - bet) > 0 ORDER BY net DESC LIMIT ?")
+    .bind(from, to, limit).all()).results;
+}
+async function leaderboard(env, board, user) {
+  const ym = lisbonDay(Date.now()).slice(0, 7), lb = SETTINGS.v.leaderboard || {};
+  const out = { board, points: await pointsName(env), month: ym, resetsAt: lisbonMonthStart(monthShift(ym, 1)), prizes: (lb.prizes || []).filter(Boolean).length ? lb.prizes : null, note: lb.note || '' };
+  if (board === 'points') {
+    let top = await kvGet(env, 'lb_points');
+    if (!top) {
+      top = [];
+      const r = await fetch(`${SE}/points/${await seChannel(env)}/top?limit=40&offset=0`, { headers: { Authorization: 'Bearer ' + env.SE_JWT, Accept: 'application/json' } }).catch(() => null);
+      if (r && r.ok) { const j = await r.json(); top = (j.users || j.docs || []).map(u => ({ user: String(u.username || '').toLowerCase(), points: Number(u.points) || 0 })); }
+      await kvSet(env, 'lb_points', top, top.length ? 5 * 60000 : 30000);
+    }
+    const banned = new Set((await env.DB.prepare('SELECT user FROM bans').all()).results.map(r => r.user));
+    out.rows = top.filter(x => x.user && !LB_HIDE.includes(x.user) && !banned.has(x.user)).slice(0, 25);
+    const names = {};
+    if (out.rows.length) for (const r of (await env.DB.prepare(`SELECT user, name FROM daily WHERE user IN (${out.rows.map(() => '?').join(',')})`).bind(...out.rows.map(x => x.user)).all()).results) names[r.user] = r.name;
+    out.rows.forEach(x => { x.name = names[x.user] || x.user; });
+    if (user) { const i = out.rows.findIndex(x => x.user === user.login); out.me = i >= 0 ? { rank: i + 1 } : { points: await getPoints(env, user.login).catch(() => null) }; }
+  } else if (board === 'wins') {
+    out.rows = (await env.DB.prepare("SELECT user, name, game, bet, payout, mult, ts FROM bets WHERE status = 'ok' AND ts >= ? AND payout > bet AND user NOT IN (SELECT user FROM bans) ORDER BY (payout - bet) DESC LIMIT 25")
+      .bind(lisbonMonthStart(ym)).all()).results;
+  } else if (board === 'streaks') {
+    out.rows = (await env.DB.prepare('SELECT user, name, streak, best, total FROM daily WHERE last_day >= ? AND user NOT IN (SELECT user FROM bans) ORDER BY streak DESC, best DESC LIMIT 25')
+      .bind(shiftDay(lisbonDay(Date.now()), -1)).all()).results;
+    if (user) { const m = await env.DB.prepare('SELECT streak, best, last_day FROM daily WHERE user = ?').bind(user.login).first(); out.me = m ? { streak: m.last_day >= shiftDay(lisbonDay(Date.now()), -1) ? m.streak : 0, best: m.best } : null; }
+  } else {                                            // "month": most points won in the games this month
+    out.board = 'month';
+    out.rows = await monthBoard(env, ym, 25);
+    let last = await kvGet(env, 'lb_last_' + monthShift(ym, -1));
+    if (!last) { last = (await monthBoard(env, monthShift(ym, -1), 3)).map(x => ({ user: x.user, name: x.name, net: x.net })); await kvSet(env, 'lb_last_' + monthShift(ym, -1), last, 3600e3); }
+    out.lastMonth = { month: monthShift(ym, -1), top: last };
+    if (user) {
+      const i = out.rows.findIndex(x => x.user === user.login);
+      if (i >= 0) out.me = { rank: i + 1, net: out.rows[i].net };
+      else {
+        const m = await env.DB.prepare("SELECT SUM(payout - bet) AS net, COUNT(*) AS bets FROM bets WHERE status = 'ok' AND ts >= ? AND user = ?").bind(lisbonMonthStart(ym), user.login).first();
+        out.me = { rank: null, net: m && m.bets ? m.net : 0 };
+      }
+    }
+  }
+  return out;
+}
+
+/* ---------- slot requests ---------- */
+function slotSettings() { return { ...SLOTS_DEFAULT, ...(SETTINGS.v.slots || {}) }; }
+async function slotsView(env, user) {
+  const st = slotSettings();
+  const queue = (await env.DB.prepare("SELECT id, name, slot, ts FROM slot_requests WHERE status = 'pending' ORDER BY id LIMIT 100").all()).results;
+  const played = (await env.DB.prepare("SELECT id, name, slot, done_ts AS ts FROM slot_requests WHERE status = 'played' ORDER BY done_ts DESC LIMIT 10").all()).results;
+  const out = { on: !!st.on, price: st.price, max: st.max, note: st.note, queue, played, points: await pointsName(env) };
+  if (user) out.mine = (await env.DB.prepare('SELECT id, slot, cost, status, ts, done_ts FROM slot_requests WHERE user = ? ORDER BY id DESC LIMIT 10').bind(user.login).all()).results;
+  return out;
+}
+
+/* ---------- casino review pages (one static page per offer, made when the offer is first saved) ---------- */
+const escHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function reviewPageHtml(o) {
+  const name = escHtml(o.name), id = escHtml(o.id);
+  const title = `${name} review: bonus, wagering and payments | OSCOLDERST`;
+  const desc = escHtml(`${o.name} casino review by OSCOLDERST: ${o.tagline ? o.tagline + ', ' : ''}wagering, minimum deposit and deposit and withdrawal methods. 18+, T&C apply.`.slice(0, 300));
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>${title}</title>
+<meta name="description" content="${desc}">
+<link rel="canonical" href="${SITE_URL}/reviews/${id}/">
+<meta name="theme-color" content="#0b0b0d">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="OSCOLDERST">
+<meta property="og:title" content="${title}">
+<meta property="og:description" content="${desc}">
+<meta property="og:url" content="${SITE_URL}/reviews/${id}/">
+<meta property="og:image" content="${escHtml(absUrl(o.image) || SITE_URL + '/assets/img/og-image.jpg')}">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" sizes="32x32" href="/assets/img/favicon-32.png?v=3">
+<link rel="icon" type="image/png" sizes="64x64" href="/assets/img/favicon-64.png?v=3">
+<link rel="stylesheet" href="/assets/site.css?v=20261214a">
+<link rel="stylesheet" href="/assets/sidebar.css?v=20261211j">
+<link rel="stylesheet" href="/assets/support-chat.css?v=20261213n">
+<link rel="stylesheet" href="/assets/pages.css?v=20261214a">
+<link rel="stylesheet" href="/assets/reviews.css?v=20261214a">
+</head>
+<body class="has-sidebar">
+
+<div class="age-gate" id="ageGate">
+  <div class="age-gate-card">
+    <div class="age-gate-logo">oscolderst</div>
+    <div class="age-gate-icon">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg>
+    </div>
+    <div class="age-gate-eyebrow">18+ ONLY</div>
+    <h2 class="age-gate-title">Confirm your age</h2>
+    <p class="age-gate-text">This site contains gambling-related content intended for adults. Please confirm that you are at least 18 years old and legally allowed to view this content in your jurisdiction.</p>
+    <button class="age-gate-btn enter" data-age="ok" type="button">I AM 18 OR OLDER &mdash; ENTER</button>
+    <button class="age-gate-btn exit" data-age="no" type="button">I AM UNDER 18 &mdash; LEAVE</button>
+    <p class="age-gate-fine">Gambling involves risk. Only bet what you can afford to lose. This site promotes responsible gambling and is not responsible for any financial losses. By entering, you confirm that you understand these risks and accept full responsibility for your decisions. The oscolderst team is not responsible for outcomes related to third-party gambling services linked on this site.</p>
+  </div>
+</div>
+
+<main>
+  <article class="rv" data-review="${id}" aria-busy="true">
+    <h1 class="rv-h1">${name} review</h1>
+    <noscript><p>Please enable JavaScript to see this review.</p></noscript>
+  </article>
+</main>
+
+<footer>
+  <div>Copyright &copy; 2026 OSCOLDERST &mdash; All rights reserved</div>
+  <div class="fine">Responsible gaming. 18+ only. &middot; <a href="https://www.begambleaware.org/" target="_blank" rel="noopener">BeGambleAware.org</a></div>
+  <div class="fine">Contact: <a href="mailto:oscolderst@gmail.com">oscolderst@gmail.com</a></div>
+  <nav class="footer-legal" aria-label="Legal"><span>Legal</span><a href="/terms/">Terms</a><a href="/privacy/">Privacy</a><a href="/cookies/">Cookies</a></nav>
+</footer>
+
+<script src="/assets/age-gate.js?v=20261126"></script>
+<script src="/assets/sidebar.js?v=20261214a"></script>
+<script src="/assets/support-chat.js?v=20261213q"></script>
+<script src="/assets/offers.js?v=20261214a"></script>
+<script src="/assets/reviews.js?v=20261214a"></script>
+
+</body>
+</html>
+`;
+}
+async function ensureReviewPages(env, offers, admin) {
+  const made = [];
+  for (const o of offers) {
+    const file = 'reviews/' + o.id + '/index.html';
+    const ex = await gh(env, 'GET', file);
+    if (ex.ok) continue;
+    if (ex.status !== 404) continue;
+    const r = await gh(env, 'PUT', file, { message: 'Add review page for ' + o.name + ' (admin: ' + admin.name + ')', content: b64encode(reviewPageHtml(o)) });
+    if (r.ok) made.push(o.id);
+  }
+  if (made.length) {                                  // add them to the sitemap
+    const f = await gh(env, 'GET', 'sitemap.xml');
+    if (f.ok) {
+      const d = await f.json(); let xml = b64decode(d.content);
+      for (const id of made) { const loc = `<url><loc>${SITE_URL}/reviews/${id}/</loc></url>`; if (!xml.includes(loc)) xml = xml.replace('</urlset>', '  ' + loc + '\n</urlset>'); }
+      await gh(env, 'PUT', 'sitemap.xml', { message: 'Add review pages to the sitemap', content: b64encode(xml), sha: d.sha });
+    }
+  }
+  return made;
+}
+
+/* ---------- routes ---------- */
+async function handleV18Public(req, env, path, json, limits) {
+  await setupV18(env);
+  if (path === '/leaderboard' && req.method === 'GET') {
+    const board = new URL(req.url).searchParams.get('board') || 'month';
+    const user = await verify(env, req.headers.get('Authorization'));
+    return json(await leaderboard(env, ['points', 'month', 'wins', 'streaks'].includes(board) ? board : 'month', user));
+  }
+  if (path === '/slots' && req.method === 'GET') {
+    return json(await slotsView(env, await verify(env, req.headers.get('Authorization'))));
+  }
+  return null;
+}
+
+async function handleV18Player(req, env, path, json, limits, user) {
+  await setupV18(env);
+  if (path === '/slots/request' && req.method === 'POST') {
+    const body = await req.json().catch(() => ({}));
+    const st = slotSettings();
+    if (!st.on) return json({ error: 'requests_closed' }, 409);
+    const slot = String(body.slot || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (slot.length < 2) return json({ error: 'bad_slot' }, 400);
+    if (!(await lock(env, user.login))) return json({ error: 'busy' }, 429);
+    try {
+      const pending = await env.DB.prepare("SELECT COUNT(*) AS c FROM slot_requests WHERE user = ? AND status = 'pending'").bind(user.login).first();
+      if (pending.c >= st.max) return json({ error: 'too_many', max: st.max }, 409);
+      let balance = null;
+      if (st.price > 0) {
+        balance = await getPoints(env, user.login);
+        if (balance < st.price) return json({ error: 'not_enough_points', balance, price: st.price }, 403);
+        const debit = await addPoints(env, user.login, -st.price);
+        if (!debit.ok) return json({ error: 'points_error' }, 502);
+        balance = debit.balance;
+      }
+      await env.DB.prepare("INSERT INTO slot_requests (user, name, slot, cost, status, ts) VALUES (?, ?, ?, ?, 'pending', ?)").bind(user.login, user.name, slot, st.price, Date.now()).run();
+      await discord(env, 'slots', { embeds: [{ title: '🎰 Slot request: ' + slot, description: 'by **' + user.name + '**' + (st.price ? ' · ' + st.price.toLocaleString('en-US') + ' ' + (await pointsName(env)) : ''), color: 0xffb648, url: SITE_URL + '/admin/' }] });
+      return json({ ok: true, balance, slots: await slotsView(env, user) });
+    } finally { await unlock(env, user.login); }
+  }
+  return null;
+}
+
+async function handleV18Admin(req, env, path, json, limits, admin, body) {
+  await setupV18(env);
+  const q = new URL(req.url).searchParams;
+
+  /* leaderboard prizes */
+  if (path === '/admin/leaderboard' && req.method === 'GET') {
+    const lb = SETTINGS.v.leaderboard || {};
+    return json({ prizes: lb.prizes || ['', '', ''], note: lb.note || '', month: await leaderboard(env, 'month', null) });
+  }
+  if (path === '/admin/leaderboard/save' && req.method === 'POST') {
+    const prizes = [0, 1, 2].map(i => String((body.prizes || [])[i] || '').trim().slice(0, 80));
+    await saveSetting(env, 'leaderboard', { prizes, note: String(body.note || '').trim().slice(0, 200) }, admin);
+    await logAdmin(env, admin, 'leaderboard.save', prizes.filter(Boolean).join(' / ') || 'no prizes');
+    return json({ ok: true });
+  }
+
+  /* slot requests */
+  if (path === '/admin/slots' && req.method === 'GET') {
+    const status = q.get('status') || 'pending';
+    const rows = (await (status === 'all' ? env.DB.prepare('SELECT * FROM slot_requests ORDER BY id DESC LIMIT 200')
+      : env.DB.prepare('SELECT * FROM slot_requests WHERE status = ? ORDER BY ' + (status === 'pending' ? 'id' : 'id DESC') + ' LIMIT 200').bind(status)).all()).results;
+    const counts = (await env.DB.prepare('SELECT status, COUNT(*) AS c FROM slot_requests GROUP BY status').all()).results;
+    return json({ requests: rows, counts, settings: slotSettings(), points: await pointsName(env) });
+  }
+  if (path === '/admin/slots/settings' && req.method === 'POST') {
+    const price = nInt(body.price, 0, 10000000), max = nInt(body.max, 1, 20);
+    if (price == null || max == null) return json({ error: 'bad_request' }, 400);
+    await saveSetting(env, 'slots', { on: !!body.on, price, max, note: String(body.note || '').trim().slice(0, 200) }, admin);
+    await logAdmin(env, admin, 'slots.settings', (body.on ? 'open' : 'closed') + ', ' + price + ' points, ' + max + ' per viewer');
+    return json({ ok: true });
+  }
+  if (['/admin/slots/played', '/admin/slots/skip', '/admin/slots/undo'].includes(path) && req.method === 'POST') {
+    const r = await env.DB.prepare('SELECT * FROM slot_requests WHERE id = ?').bind(nInt(body.id, 1, 1e12)).first();
+    if (!r) return json({ error: 'not_found' }, 404);
+    if (path.endsWith('/skip')) {
+      if (r.status !== 'pending') return json({ error: 'not_pending' }, 409);
+      if (r.cost > 0 && !(await addPoints(env, r.user, r.cost)).ok) return json({ error: 'points_error' }, 502);
+      await env.DB.prepare("UPDATE slot_requests SET status = 'skipped', done_ts = ?, done_by = ? WHERE id = ?").bind(Date.now(), admin.name, r.id).run();
+      await logAdmin(env, admin, 'slots.skip', r.slot + ' (' + r.name + (r.cost ? ', ' + r.cost + ' refunded' : '') + ')');
+    } else if (path.endsWith('/played')) {
+      if (r.status !== 'pending') return json({ error: 'not_pending' }, 409);
+      await env.DB.prepare("UPDATE slot_requests SET status = 'played', done_ts = ?, done_by = ? WHERE id = ?").bind(Date.now(), admin.name, r.id).run();
+      await logAdmin(env, admin, 'slots.played', r.slot + ' (' + r.name + ')');
+    } else {
+      if (r.status !== 'played') return json({ error: 'not_played' }, 409);
+      await env.DB.prepare("UPDATE slot_requests SET status = 'pending', done_ts = NULL, done_by = NULL WHERE id = ?").bind(r.id).run();
+    }
+    return json({ ok: true });
+  }
+
+  /* wheel of fortune on stream */
+  if (path === '/admin/wheel' && req.method === 'GET') return json({ presets: (SETTINGS.v.wheel || {}).presets || [] });
+  if (path === '/admin/wheel/save' && req.method === 'POST') {
+    const presets = (Array.isArray(body.presets) ? body.presets : []).slice(0, 12).map(p => ({
+      name: String(p.name || '').trim().slice(0, 40) || 'Wheel',
+      items: (Array.isArray(p.items) ? p.items : []).map(i => String(i).trim().slice(0, 40)).filter(Boolean).slice(0, 60)
+    })).filter(p => p.items.length);
+    await saveSetting(env, 'wheel', { presets }, admin);
+    await logAdmin(env, admin, 'wheel.save', presets.map(p => p.name).join(', ') || 'no wheels');
+    return json({ ok: true, presets });
+  }
+  if (path === '/admin/wheel/spin' && req.method === 'POST') {
+    const items = (Array.isArray(body.items) ? body.items : []).map(i => String(i).trim().slice(0, 40)).filter(Boolean).slice(0, 60);
+    if (items.length < 2) return json({ error: 'need_two' }, 400);
+    const title = String(body.title || '').trim().slice(0, 60) || 'Wheel of fortune', win = randInt(items.length);
+    await env.DB.prepare('INSERT INTO alerts (type, data, ts) VALUES (?, ?, ?)').bind('wheel', JSON.stringify({ mode: 'fortune', title, names: items.map(i => [i, 1]), win, winner: items[win], total: items.length }), Date.now()).run();
+    await logAdmin(env, admin, 'wheel.spin', title + ': ' + items[win]);
+    return json({ ok: true, result: items[win], index: win, reveal: 10000 });
+  }
+
+  /* Discord */
+  if (path === '/admin/discord' && req.method === 'GET') {
+    const on = SETTINGS.v.discord || {};
+    return json({ team: !!env.DISCORD_WEBHOOK, offers: !!env.DISCORD_WEBHOOK_OFFERS, shop: on.shop !== false, slots: on.slots !== false, giveaways: on.giveaways !== false });
+  }
+  if (path === '/admin/discord/save' && req.method === 'POST') {
+    await saveSetting(env, 'discord', { shop: !!body.shop, slots: !!body.slots, giveaways: !!body.giveaways }, admin);
+    return json({ ok: true });
+  }
+  if (path === '/admin/discord/test' && req.method === 'POST') {
+    const which = body.which === 'offers' ? 'offers' : 'test';
+    if (which === 'offers' ? !env.DISCORD_WEBHOOK_OFFERS : !env.DISCORD_WEBHOOK) return json({ error: 'not_configured' }, 409);
+    const ok = await discord(env, which === 'offers' ? 'offers' : 'test', { content: '✅ Test from the OSCOLDERST admin panel (' + admin.name + ').' });
+    return ok ? json({ ok: true }) : json({ error: 'discord_failed' }, 502);
+  }
+  return null;
 }

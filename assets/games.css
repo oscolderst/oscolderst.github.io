@@ -193,6 +193,11 @@
 .gm-pred-opts{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
 .gm-pred-opt{position:relative;display:flex;flex-direction:column;gap:8px;padding:16px;border-radius:18px;background:#1b1b20;border:1px solid rgba(255,255,255,.07);}
 .gm-pred-opt--0{--c:#5fa8ff;} .gm-pred-opt--1{--c:#ff8a5f;}
+.gm-pred-opt--2{--c:#3ddc84;} .gm-pred-opt--3{--c:#c38bff;} .gm-pred-opt--4{--c:#ffd24a;} .gm-pred-opt--5{--c:#ff5e7e;} .gm-pred-opt--6{--c:#4de0e0;} .gm-pred-opt--7{--c:#ff9de2;}
+.gm-pred-opts--many .gm-pred-share{font-size:24px;}
+.gm-pred-head{gap:8px;flex-wrap:wrap;}
+.gm-pill--battle{background:rgba(255,182,72,.14);color:var(--accent);}
+.gm-pred-pick .gm-seg-btn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .gm-pred-name{font-weight:800;font-size:15px;}
 .gm-pred-share{font-size:30px;font-weight:900;color:var(--c);font-variant-numeric:tabular-nums;}
 .gm-pred-bar{height:8px;border-radius:999px;background:#0f0f12;overflow:hidden;}

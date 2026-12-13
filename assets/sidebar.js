@@ -13,6 +13,8 @@
     ext:'<svg class="ext" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14L21 3"/></svg>',
     users:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
     trophy:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg>',
+    chart:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V10M12 21V4M20 21v-7"/><path d="M2 21h20"/></svg>',
+    slot:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="16" height="14" rx="2"/><path d="M7 5v14M13 5v14"/><path d="M18 9h2a1 1 0 0 1 1 1v1"/><circle cx="21" cy="5" r="1.5"/><path d="M21 6.5V11"/></svg>',
     menu:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg>'
   };
 
@@ -25,6 +27,8 @@
     { href:'/shop/',        icon:'bag',  label:'Shop' },
     { href:'/games/',       icon:'dice', label:'Games' },
     { href:'/giveaways/',   icon:'trophy', label:'Giveaways' },
+    { href:'/leaderboard/', icon:'chart', label:'Leaderboard' },
+    { href:'/slot-requests/', icon:'slot', label:'Slot requests' },
     { group:'Links' },
     { href:'https://www.twitch.tv/oscolderst', icon:'twitch', label:'Stream', ext:true },
     { href:'/community/', icon:'users', label:'Community' }
@@ -148,7 +152,7 @@
       pill.insertAdjacentHTML('beforeend', '<span class="ub-chev">' + ubIcons.chev + '</span>');
       pill.title = u.name + ' — ' + (ubState.points == null ? '' : ubFmt(ubState.points) + ' ' + ubState.label);
       var menu = document.createElement('div'); menu.className = 'ub-menu'; menu.hidden = true;
-      menu.innerHTML = '<a href="/games/">Games</a><a href="/shop/">Shop</a>';
+      menu.innerHTML = '<a href="/games/">Games</a><a href="/shop/">Shop</a><a href="/shop/#my-redemptions">My redemptions</a><a href="/leaderboard/">Leaderboard</a>';
       var out = document.createElement('button'); out.type = 'button'; out.textContent = 'Log out';
       out.addEventListener('click', ubLogout);
       menu.appendChild(out);

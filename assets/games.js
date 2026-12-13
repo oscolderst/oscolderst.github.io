@@ -71,7 +71,9 @@
   /* ---------- demo backend (preview only, nothing leaves the browser) ---------- */
   if(demo){
     var dm = {balance:25000, history:[], wagered:0, limits:{min:10, max:5000, daily:0, maxWin:500000}, mines:null,
-      pred:{id:1, title:'Will tonight\u2019s bonus hunt finish above 100x?', options:['Above 100x', 'Below 100x'], status:/gamesdemo=locked/.test(location.search) ? 'locked' : 'open', winner:null, pools:[42500, 31200], counts:[18, 11], mine:null}};
+      pred:/gamesdemo=battle/.test(location.search)
+        ? {id:2, kind:'battle', title:'Slot battle: which pays the most?', options:['Gates of Olympus 1000', 'Sweet Bonanza 1000', 'Wanted Dead or a Wild', 'Sugar Rush 1000'], status:'open', winner:null, pools:[22500, 18200, 9400, 12000], counts:[9, 7, 4, 6], mine:null}
+        : {id:1, title:'Will tonight\u2019s bonus hunt finish above 100x?', options:['Above 100x', 'Below 100x'], status:/gamesdemo=locked/.test(location.search) ? 'locked' : 'open', winner:null, pools:[42500, 31200], counts:[18, 11], mine:null}};
     var demoPred = function(){ return /gamesdemo=nopred/.test(location.search) ? null : JSON.parse(JSON.stringify(dm.pred)); };
     var others = [
       {name:'LuckyLuke', game:'plinko', bet:500, payout:10350, mult:20.7, ts:Date.now() - 90000},
@@ -1028,12 +1030,7 @@
     var controls = el('div', 'gm-controls');
     controls.appendChild(betInput(null));
     controls.appendChild(el('label', 'gm-label', 'Your pick'));
-    var pick = el('div', 'gm-seg gm-seg--2 gm-pred-pick');
-    [0, 1].forEach(function(i){
-      var b = btn('gm-seg-btn', '—'); b.dataset.opt = i;
-      b.addEventListener('click', function(){ state.predPick = i; paintPredict(); });
-      pick.appendChild(b);
-    });
+    var pick = el('div', 'gm-seg gm-seg--2 gm-pred-pick');   // one button per option (2 for a prediction, up to 8 for a slot battle)
     controls.appendChild(pick);
     var sum = el('div', 'gm-summary');
     sum.innerHTML = '<div><span>Total pool</span><b data-p="pool">—</b></div><div><span>Players</span><b data-p="players">—</b></div><div><span>If you win</span><b data-p="win">—</b></div>';
@@ -1057,20 +1054,22 @@
     box.innerHTML = '';
     if(!state.predLoaded){ box.appendChild(el('p', 'gm-muted', 'Loading…')); return; }
     if(!P){
-      box.innerHTML = '<div class="gm-pred-empty">' + ICON.target + '<h3>No prediction right now</h3><p>Predictions open on stream during bonus hunts. Come back when the next one starts!</p></div>';
+      box.innerHTML = '<div class="gm-pred-empty">' + ICON.target + '<h3>No prediction right now</h3><p>Predictions and slot battles open on stream during bonus hunts. Come back when the next one starts!</p></div>';
       pick.querySelectorAll('.gm-seg-btn').forEach(function(b){ b.textContent = '—'; b.disabled = true; b.classList.remove('is-on'); });
       q('pool').textContent = '—'; q('players').textContent = '—'; q('win').textContent = '—';
       if(play){ play.textContent = state.me ? 'Nothing to predict yet' : 'Log in with Twitch to play'; play.disabled = !!state.me; }
       return;
     }
-    var total = P.pools[0] + P.pools[1], st = PRED_STATUS[P.status] || ['', ''];
+    var n = P.options.length, sum = function(a){ return a.reduce(function(x, y){ return x + (y || 0); }, 0); };
+    var total = sum(P.pools), st = PRED_STATUS[P.status] || ['', ''];
     var head = el('div', 'gm-pred-head');
+    if(P.kind === 'battle') head.appendChild(el('span', 'gm-pill gm-pill--battle', '🎰 Slot battle'));
     head.appendChild(el('span', 'gm-pill gm-pill--' + st[1], st[0]));
     box.appendChild(head);
     box.appendChild(el('h3', 'gm-pred-title', P.title));
-    var opts = el('div', 'gm-pred-opts');
-    [0, 1].forEach(function(i){
-      var share = total ? Math.round(P.pools[i] / total * 100) : 50;
+    var opts = el('div', 'gm-pred-opts' + (n > 2 ? ' gm-pred-opts--many' : ''));
+    P.options.forEach(function(_, i){
+      var share = total ? Math.round(P.pools[i] / total * 100) : Math.round(100 / n);
       var o = el('div', 'gm-pred-opt gm-pred-opt--' + i + (P.winner === i && P.status === 'resolved' ? ' is-winner' : '') + (P.mine && P.mine.option === i ? ' is-mine' : ''));
       o.appendChild(el('span', 'gm-pred-name', P.options[i]));
       o.appendChild(el('b', 'gm-pred-share', share + '%'));
@@ -1089,6 +1088,14 @@
     }
     var open = P.status === 'open', locked = P.mine ? P.mine.option : null;
     if(locked != null) state.predPick = locked;
+    if(pick.children.length !== n){
+      pick.innerHTML = '';
+      P.options.forEach(function(_, i){
+        var b = btn('gm-seg-btn', '—'); b.dataset.opt = i;
+        b.addEventListener('click', function(){ state.predPick = i; paintPredict(); });
+        pick.appendChild(b);
+      });
+    }
     pick.querySelectorAll('.gm-seg-btn').forEach(function(b){
       var i = Number(b.dataset.opt);
       b.textContent = P.options[i];
@@ -1097,7 +1104,7 @@
     });
     var amount = Math.floor(state.bet) || 0;
     q('pool').textContent = fmt(total);
-    q('players').textContent = String(P.counts[0] + P.counts[1]);
+    q('players').textContent = String(sum(P.counts));
     if(state.predPick != null && amount > 0){
       var mineAmt = (P.mine ? P.mine.amount : 0) + amount, side = P.pools[state.predPick] + amount;
       q('win').textContent = fmt(Math.floor(mineAmt * (total + amount) / side));
@@ -1121,7 +1128,7 @@
       paintPredict(); setMsg('Prediction placed. Good luck!', '');
     }).catch(function(x){
       state.busy = false;
-      var m = {prediction_closed:'This prediction is no longer open.', other_side:'You already picked the other option.'}[x.code];
+      var m = {prediction_closed:'This prediction is no longer open.', other_side:'You already picked another option. You can only add to your own pick.'}[x.code];
       if(x.code === 'not_enough_points' && x.data && x.data.balance != null) setBalance(x.data.balance);
       paintPredict(); setMsg(m || ERRORS[x.code] || 'Something went wrong. Try again.', 'err');
       if(x.code === 'prediction_closed') loadPrediction();

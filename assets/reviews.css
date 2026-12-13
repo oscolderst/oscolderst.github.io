@@ -1,0 +1,58 @@
+/* Casino review pages and the reviews list. Uses .hub-* from pages.css. */
+.rv{padding:30px 0 70px;}
+.rv-hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:22px;align-items:center;margin-bottom:14px;padding:16px;border-radius:26px;background:#161618;border:1px solid var(--border);}
+.rv-hero > img{width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:18px;display:block;}
+.rv-hero-text{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0;}
+.rv-kicker{font-size:12px;font-weight:900;letter-spacing:1.2px;text-transform:uppercase;color:var(--accent);}
+.rv-h1{margin:0;font-size:34px;font-weight:900;line-height:1.1;letter-spacing:-.4px;}
+.rv-tagline{margin:0;color:#d8d8e0;font-size:16px;font-weight:700;}
+.rv-cta{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:6px;}
+.rv-code{padding:9px 12px;border-radius:12px;border:1px dashed rgba(255,182,72,.6);color:#d8d8e0;font-size:14px;}
+.rv-code b{color:var(--accent);}
+.rv-fine{margin:2px 0 0;color:var(--muted);font-size:11.5px;}
+.rv-stars{display:inline-flex;align-items:center;gap:2px;font-size:20px;line-height:1;}
+.rv-stars i{font-style:normal;color:rgba(255,255,255,.18);}
+.rv-stars i.is-full{color:var(--accent);}
+.rv-stars i.is-half{background:linear-gradient(90deg,var(--accent) 50%,rgba(255,255,255,.18) 50%);-webkit-background-clip:text;background-clip:text;color:transparent;}
+.rv-stars b{margin-left:8px;font-size:15px;color:#e9e9ee;}
+.rv-sec p{color:#d8d8e0;font-size:15px;line-height:1.7;margin:8px 0 0;}
+.rv-pc{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:14px 0;}
+.rv-pc .hub-card + .hub-card{margin-top:0;}
+.rv-pc ul{margin:10px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px;}
+.rv-pc li{position:relative;padding-left:26px;color:#d8d8e0;font-size:14.5px;line-height:1.5;}
+.rv-pros li::before{content:"✓";position:absolute;left:0;color:#5fe39a;font-weight:900;}
+.rv-cons li::before{content:"✕";position:absolute;left:0;color:#ff8a8a;font-weight:900;}
+.rv-facts{margin:12px 0 0;display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+.rv-facts div{padding:11px 14px;border-radius:14px;background:#121215;border:1px solid var(--border);}
+.rv-facts dt{font-size:11.5px;font-weight:900;letter-spacing:.7px;text-transform:uppercase;color:var(--muted);}
+.rv-facts dd{margin:3px 0 0;font-weight:800;font-size:15px;}
+.rv-terms{margin:10px 0 0;padding-left:20px;color:#d8d8e0;line-height:1.7;font-size:14.5px;}
+.rv-terms a,.rv-sec a{color:var(--accent);}
+.rv-pays{margin-top:12px;}
+.rv-small{font-size:13px;margin-top:8px;}
+.rv-others{margin-top:28px;}
+.rv-others h2{font-size:20px;margin:0 0 12px;}
+.rv-others-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;}
+.rv-others-list a{display:flex;flex-direction:column;gap:6px;padding:8px;border-radius:16px;background:#161618;border:1px solid var(--border);color:var(--text);text-decoration:none;font-weight:800;font-size:14px;}
+.rv-others-list a:hover{border-color:rgba(255,182,72,.5);}
+.rv-others-list img{width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:10px;}
+.rv-others-list span{padding:0 4px 2px;}
+/* list */
+.rv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px;}
+.rv-tile{display:flex;flex-direction:column;border-radius:22px;overflow:hidden;background:#161618;border:1px solid var(--border);}
+.rv-tile-img img{width:100%;aspect-ratio:16/9;object-fit:cover;display:block;}
+.rv-tile-body{display:flex;flex-direction:column;gap:8px;padding:16px 18px 18px;flex:1;}
+.rv-tile h2{margin:0;font-size:21px;}
+.rv-tile h2 a{color:var(--text);text-decoration:none;}
+.rv-tile p{margin:0;color:#cfcfd6;font-size:14px;font-weight:700;}
+.rv-tile .rv-stars{font-size:16px;}
+.rv-tile-facts{display:flex;flex-wrap:wrap;gap:6px;}
+.rv-tile-facts span{padding:5px 10px;border-radius:10px;background:#121215;border:1px solid var(--border);color:var(--muted);font-size:12.5px;}
+.rv-tile-facts b{color:var(--text);}
+.rv-tile-actions{display:flex;gap:8px;margin-top:auto;padding-top:6px;}
+.rv-tile-actions .hub-btn{flex:1;padding:11px 12px;font-size:14px;}
+@media (max-width:860px){
+  .rv-hero{grid-template-columns:1fr;}
+  .rv-h1{font-size:28px;}
+}
+@media (max-width:560px){ .rv-pc,.rv-facts{grid-template-columns:1fr;} }

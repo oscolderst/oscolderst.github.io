@@ -114,21 +114,24 @@
   function shuffle(a){ for(var i = a.length - 1; i > 0; i--){ var j = Math.floor(Math.random() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
   function showWheel(e, done){
     stage.className = 'stage';
-    var names = (e.names || []).map(function(n){ return {name:String(n[0]), t:Math.max(1, Number(n[1]) || 1)}; });
-    if(!names.some(function(n){ return n.name === e.winner; })) names.push({name:String(e.winner), t:1});
-    shuffle(names);
+    var fortune = e.mode === 'fortune';     // wheel of fortune from the admin panel: options in order, the server picked "win"
+    var names = (e.names || []).map(function(n, i){ return {name:String(n[0]), t:Math.max(1, Number(n[1]) || 1), i:i}; });
+    if(!fortune && !names.some(function(n){ return n.name === e.winner; })) names.push({name:String(e.winner), t:1, i:-1});
+    if(!fortune) shuffle(names);
     var total = names.reduce(function(a, n){ return a + n.t; }, 0), acc = 0;
     names.forEach(function(n){ n.a0 = acc / total * Math.PI * 2; acc += n.t; n.a1 = acc / total * Math.PI * 2; });
-    var win = names.filter(function(n){ return n.name === e.winner; })[0];
+    var win = names.filter(function(n){ return fortune && typeof e.win === 'number' ? n.i === e.win : n.name === e.winner; })[0] || names[0];
 
     var box = document.createElement('div'); box.className = 'gw';
     var players = e.total || names.length, more = players - names.length;
-    box.innerHTML = '<div class="gw-head"><div class="gw-tag">' + (e.test ? 'Test · ' : '') + '🎁 Giveaway draw</div><div class="gw-title">' + esc(e.title) + '</div>' +
-      '<div class="gw-sub">' + (e.prize ? esc(e.prize) + ' · ' : '') + fmt(players) + ' players' + (more > 0 ? ' (wheel shows ' + names.length + ')' : '') + '</div></div>' +
+    box.innerHTML = '<div class="gw-head"><div class="gw-tag">' + (e.test ? 'Test · ' : '') + (fortune ? '🎡 Wheel of fortune' : '🎁 Giveaway draw') + '</div><div class="gw-title">' + esc(e.title) + '</div>' +
+      '<div class="gw-sub">' + (fortune ? fmt(names.length) + ' options' : (e.prize ? esc(e.prize) + ' · ' : '') + fmt(players) + ' players' + (more > 0 ? ' (wheel shows ' + names.length + ')' : '')) + '</div></div>' +
       '<div class="gw-wheelbox"><div class="gw-pointer"></div><canvas class="gw-wheel"></canvas><div class="gw-hub">🎁</div><div class="gw-win"><div class="gw-win-card"><div class="gw-win-tag">🏆 Winner</div><div class="gw-win-name"></div><div class="gw-win-prize"></div></div></div></div>';
     stage.appendChild(box);
     box.querySelector('.gw-win-name').textContent = e.winner;
-    box.querySelector('.gw-win-prize').textContent = e.prize ? 'wins ' + e.prize + '!' : 'wins the giveaway!';
+    box.querySelector('.gw-win-prize').textContent = fortune ? '' : e.prize ? 'wins ' + e.prize + '!' : 'wins the giveaway!';
+    if(fortune) box.querySelector('.gw-win-tag').textContent = '🎉 Result';
+    box.querySelector('.gw-hub').textContent = fortune ? '🎡' : '🎁';
 
     // size: as big as fits under the title
     var head = box.querySelector('.gw-head').getBoundingClientRect().height;

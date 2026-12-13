@@ -47,12 +47,28 @@
   function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
   function safeUrl(u){ u = String(u || ''); return /^(https?:\/\/|\/)/i.test(u) ? u : '#'; }
 
+  // Dates are "YYYY-MM-DD" (set in the admin panel). "added" puts a NEW badge for 14 days; "ends" is the last day
+  // the offer is shown, with an "Ends in…" badge during its last 7 days.
+  function dayNum(d){ var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || ''); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 864e5 : null; }
+  function todayNum(){ var t = new Date(); return Date.UTC(t.getFullYear(), t.getMonth(), t.getDate()) / 864e5; }
+  function badges(o){
+    var t = todayNum(), out = [], add = dayNum(o.added), end = dayNum(o.ends);
+    if(o.badge) out.push('<span class="deal-badge">' + esc(o.badge) + '</span>');
+    else if(add != null && t - add >= 0 && t - add < 14) out.push('<span class="deal-badge">NEW</span>');
+    if(end != null && end - t >= 0 && end - t < 7){
+      var left = end - t;
+      out.push('<span class="deal-badge deal-badge--ends">' + (left === 0 ? 'LAST DAY' : 'ENDS IN ' + left + (left === 1 ? ' DAY' : ' DAYS')) + '</span>');
+    }
+    return out.join('');
+  }
+  function live(o){ var end = dayNum(o.ends); return end == null || end >= todayNum(); }
+
   function cardHtml(o){
     var id = esc(o.id || 'offer');
     var glow = o.glow && /^\d{1,3},\s*\d{1,3},\s*\d{1,3}$/.test(o.glow);
     var h = '<article class="deal' + (glow ? ' deal--glow' : '') + '"' + (glow ? ' style="--glow:' + esc(o.glow) + '"' : '') + ' data-offer="' + id + '">';
     h += '<div class="deal-media"><img src="' + esc(safeUrl(o.image)) + '" alt="' + esc(o.name) + '" loading="lazy">' +
-      (o.badge ? '<span class="deal-badge">' + esc(o.badge) + '</span>' : '') +
+      '<div class="deal-badges">' + badges(o) + '</div>' +
       '<div class="deal-head"><h3 class="deal-name">' + esc(o.name) + '</h3>' + (o.tagline ? '<p class="deal-tagline">' + esc(o.tagline) + '</p>' : '') + '</div></div>';
     h += '<div class="deal-body"><div class="deal-top"><div><span class="deal-label">' + esc(o.bigLabel) + '</span><span class="deal-big">' + esc(o.big) + '</span></div>' +
       '<div class="deal-code"><span class="deal-label">Code</span>' +
@@ -75,6 +91,7 @@
       h += '<div class="deal-extra" id="deal-extra-' + id + '" hidden>' + (o.extra.title ? '<div class="deal-extra-title">' + esc(o.extra.title) + '</div>' : '') + '<ul>' +
         o.extra.items.map(function(it){ return '<li>' + (it.b ? '<b>' + esc(it.b) + '</b> ' : '') + esc(it.t) + '</li>'; }).join('') + '</ul></div>';
     }
+    if(o.id) h += '<a class="deal-review" href="/reviews/' + id + '/">Read our ' + esc(o.name) + ' review →</a>';
     if(o.fine) h += '<p class="deal-fine">' + esc(o.fine) + '</p>';
     return h + '</div></article>';
   }
@@ -116,14 +133,14 @@
     });
   }
 
-  function render(target, offers){
-    target.innerHTML = offers.map(cardHtml).join('');
+  function render(target, offers, all){
+    target.innerHTML = (all ? offers : offers.filter(live)).map(cardHtml).join('');
     target.removeAttribute('aria-busy');
     wire(target);
   }
 
   // Shared with the admin panel (live preview uses the exact same card markup).
-  window.OSC_OFFERS = {ICONS:ICONS, ICON_NAMES:ICON_NAMES, PAYMENTS:PAYMENTS, cardHtml:cardHtml, render:render};
+  window.OSC_OFFERS = {ICONS:ICONS, ICON_NAMES:ICON_NAMES, PAYMENTS:PAYMENTS, cardHtml:cardHtml, render:render, live:live, wire:wire};
 
   var rows = document.querySelectorAll('[data-offers]');
   if(!rows.length) return;

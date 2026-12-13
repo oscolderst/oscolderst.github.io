@@ -187,3 +187,13 @@
 .adm-steps{margin:12px 0 4px;padding-left:20px;font-size:14px;line-height:1.6;}
 @media (max-width:560px){.adm-copyrow{flex-wrap:wrap;}}
 .adm-shoprow .adm-hint:empty{display:none;}
+/* review fields, wheel, slot battle options */
+.adm-review{margin:6px 0 14px;padding:12px 14px;border-radius:14px;background:rgba(255,255,255,.03);border:1px solid var(--border);}
+.adm-review summary{cursor:pointer;font-weight:800;}
+.adm-review[open] summary{margin-bottom:10px;}
+.adm-review textarea,.adm-card textarea{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:#0f0f12;color:var(--text);font:inherit;font-size:14px;resize:vertical;}
+.adm-row--tight{flex-wrap:nowrap;gap:6px;}
+.adm-row--tight input{flex:1;min-width:0;}
+.adm-wheel-result{margin-top:8px;font-size:18px;}
+.adm-wheel-result b{color:var(--accent);font-size:22px;}
+.admin input[type=date]{width:100%;box-sizing:border-box;padding:9px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.12);background:#0f0f12;color:var(--text);font:inherit;font-size:14px;color-scheme:dark;}
