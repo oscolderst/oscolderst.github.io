@@ -375,6 +375,7 @@
     var on = mode === 'xmas' || (mode === 'auto' && (m === 11 || (m === 0 && d <= 6)));
     var force = (location.search.match(/[?&]theme=(xmas|normal)\b/) || [])[1];
     if(force) on = force === 'xmas';
+    if(/^\/admin(\/|$)/.test(location.pathname)) on = false;      // no decorations in the admin panel
     if(!on || themeLoaded) return;
     themeLoaded = true;
     var v = '20261211a';
