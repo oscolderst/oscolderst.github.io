@@ -160,6 +160,44 @@
   var current = null;           // {id, title, status}
   var messages = [];
   var pollTimer = null, sending = false, newTopic = null;
+  /* Shop tickets: the viewer's StreamElements redemptions (read through the games Worker with their Twitch login),
+     so the redemption number is added to the ticket automatically. */
+  var SHOP_TOPIC = 'Shop / points', GAMES_API = 'https://oscolderst-games.oscolderst.workers.dev', PREFILL = 'oscolderst_ticket_prefill';
+  var newRedemption = null, redemptions = null, redemptionsBusy = false, redemptionChosen = false;
+  function twitchSession(){ var a = ls('oscolderst_games'); return a && a.session; }
+  function pointsName(){ return window.OSC_POINTS_NAME || 'points'; }
+  function redemptionLine(r){
+    var d = r.ts ? new Date(r.ts) : null;
+    return '🛒 Redemption #' + r.ref + ' — ' + r.item + (r.cost ? ' (' + Number(r.cost).toLocaleString('en-US') + ' ' + pointsName() + ')' : '') +
+      (d ? ' · ' + d.getDate() + ' ' + ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getMonth()] + ' ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) : '');
+  }
+  var redemptionWaiters = [];
+  function loadRedemptions(done){
+    if(redemptions || !twitchSession()){ done(); return; }
+    redemptionWaiters = [done];                    // only the latest form needs the answer
+    if(redemptionsBusy) return;
+    var finish = function(list){ redemptionsBusy = false; redemptions = list; var w = redemptionWaiters; redemptionWaiters = []; w.forEach(function(f){ f(); }); };
+    if(demo){ finish([{id:'d1', ref:'R-7F3A2C', item:'VIP 1 week', cost:5000, ts:Date.now() - 5 * 60000}, {id:'d2', ref:'R-1B9E40', item:'Song request', cost:300, ts:Date.now() - 6 * 864e5}]); return; }
+    redemptionsBusy = true;
+    fetch(GAMES_API + '/shop/redemptions', {headers:{Authorization:'Bearer ' + twitchSession()}}).then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(d){ finish(d && d.redemptions ? d.redemptions : []); })
+      .catch(function(){ finish([]); });
+  }
+  // Opened from the "you redeemed…" pop-up: start a Shop ticket with that redemption already picked.
+  window.OSC_SUPPORT = {
+    newTicket: function(topic, redemption){
+      if(redemption){ redemptions = null; }
+      if(!ls(STORE)){ ss(PREFILL, JSON.stringify({topic:topic, redemption:redemption || null})); setOpen(true); return; }
+      view = 'new'; newTopic = topic || null; newRedemption = redemption || null; redemptionChosen = !!redemption;
+      if(isOpen()) render(); else setOpen(true);
+    }
+  };
+  function applyPrefill(){
+    var p = null; try{ p = JSON.parse(ss(PREFILL) || 'null'); }catch(e){}
+    if(!p || !ls(STORE)) return;
+    ss(PREFILL, null);
+    view = 'new'; newTopic = p.topic || null; newRedemption = p.redemption || null; redemptionChosen = !!p.redemption;
+  }
 
   function isOpen(){ return !panel.hidden; }
   function setOpen(open){
@@ -262,6 +300,7 @@
     var auth = ls(STORE);
     content.innerHTML = '';
     if(!auth){ renderLogin(); updateDot(); return; }
+    applyPrefill();
     if(view === 'new') renderNew();
     else if(view === 'ticket' && current) renderTicket();
     else { view = 'list'; renderList(); }
@@ -318,7 +357,7 @@
     fillList(body);
     var foot = el('div', 'sc-foot');
     var open = btn('sc-open-btn', I.plus + '<span>Open ticket</span>');
-    open.addEventListener('click', function(){ view = 'new'; newTopic = null; render(); });
+    open.addEventListener('click', function(){ view = 'new'; newTopic = null; newRedemption = null; redemptionChosen = false; render(); });
     foot.appendChild(open);
     content.appendChild(foot);
   }
@@ -377,13 +416,38 @@
       c.addEventListener('click', function(){
         newTopic = t;
         chips.querySelectorAll('.sc-chip').forEach(function(x){ x.classList.toggle('is-on', x === c); x.setAttribute('aria-pressed', String(x === c)); });
+        paintRedeem();
         check();
       });
       chips.appendChild(c);
     });
     f.appendChild(chips);
+    // Shop tickets: pick the redemption, its number goes into the ticket
+    var redeemBox = el('div', 'sc-redeem');
+    f.appendChild(redeemBox);
+    function paintRedeem(){
+      redeemBox.innerHTML = '';
+      redeemBox.hidden = newTopic !== SHOP_TOPIC;
+      if(redeemBox.hidden) return;
+      redeemBox.appendChild(el('p', 'sc-label', 'Which redemption is it about?'));
+      if(!twitchSession()){ redeemBox.appendChild(el('p', 'sc-redeem-hint', 'Log in with Twitch on the site (top right) and your redemption number is added here automatically.')); return; }
+      if(!redemptions){ redeemBox.appendChild(el('p', 'sc-redeem-hint', 'Loading your redemptions…')); loadRedemptions(function(){ paintRedeem(); check(); }); return; }
+      if(!redemptionChosen && !newRedemption && redemptions[0] && Date.now() - redemptions[0].ts < 2 * 864e5) newRedemption = redemptions[0];
+      var list = redemptions.slice(0, 6);
+      if(newRedemption && !list.some(function(r){ return r.ref === newRedemption.ref; })) list.unshift(newRedemption);
+      if(!list.length){ redeemBox.appendChild(el('p', 'sc-redeem-hint', 'No shop redemptions found in the last 60 days.')); return; }
+      list.concat([null]).forEach(function(r){
+        var on = r ? !!(newRedemption && newRedemption.ref === r.ref) : !newRedemption;
+        var opt = el('button', 'sc-redeem-opt' + (on ? ' is-on' : '')); opt.type = 'button';
+        opt.innerHTML = r ? '<b></b><span></span>' : '<span></span>';
+        if(r){ opt.querySelector('b').textContent = '#' + r.ref; opt.querySelector('span').textContent = r.item + (r.cost ? ' · ' + Number(r.cost).toLocaleString('en-US') + ' ' + pointsName() : ''); }
+        else opt.querySelector('span').textContent = 'Not about a redemption';
+        opt.addEventListener('click', function(){ newRedemption = r; redemptionChosen = true; paintRedeem(); check(); });
+        redeemBox.appendChild(opt);
+      });
+    }
     f.appendChild(el('p', 'sc-label', 'Your message'));
-    var ta = el('textarea', 'sc-textarea'); ta.rows = 5; ta.maxLength = 1500; ta.placeholder = 'Tell us what happened…';
+    var ta = el('textarea', 'sc-textarea'); ta.rows = 5; ta.maxLength = 1400; ta.placeholder = 'Tell us what happened…';
     f.appendChild(ta);
     var err = el('p', 'sc-err'); err.hidden = true;
     var pick = attachPicker(function(){ check(); }, function(msg){ err.textContent = msg; err.hidden = !msg; });
@@ -395,17 +459,24 @@
     var submit = el('button', 'sc-open-btn', 'Send ticket'); submit.type = 'submit'; submit.disabled = true;
     f.appendChild(submit);
     f.appendChild(casinoTip());
-    function check(){ submit.disabled = !newTopic || !ta.value.trim() || sending; add.hidden = !!pick.file(); }
+    function shopPick(){ return newTopic === SHOP_TOPIC && newRedemption; }
+    function check(){
+      submit.disabled = !newTopic || (!ta.value.trim() && !shopPick()) || sending; add.hidden = !!pick.file();
+      ta.placeholder = shopPick() ? 'Anything to add? (optional)' : 'Tell us what happened…';
+    }
+    paintRedeem();
     ta.addEventListener('input', check);
     f.addEventListener('submit', function(e){
       e.preventDefault();
       if(submit.disabled) return;
       sending = true; check(); err.hidden = true; submit.textContent = 'Sending…';
       var fd = new FormData();
-      fd.append('topic', newTopic); fd.append('text', ta.value.trim());
+      var text = ta.value.trim();
+      if(shopPick()) text = redemptionLine(newRedemption) + (text ? '\n\n' + text : '');
+      fd.append('topic', newTopic); fd.append('text', text);
       if(pick.file()) fd.append('file', pick.file());
       api('POST', '/tickets', fd).then(function(r){
-        sending = false;
+        sending = false; newRedemption = null; redemptionChosen = false;
         tickets = [r.ticket].concat(tickets || []);
         openTicket(r.ticket);
       }).catch(function(x){

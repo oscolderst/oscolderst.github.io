@@ -120,6 +120,11 @@
     var a = el('a', 'shop-redeem', soldOut ? 'Sold out' : 'Redeem');
     a.href = STORE_URL; a.target = '_blank'; a.rel = 'noopener';
     if(soldOut) a.setAttribute('aria-disabled', 'true');
+    // remember the click: when the visitor comes back, the site congratulates them with the redemption number
+    else a.addEventListener('click', function(){
+      try{ localStorage.setItem('oscolderst_shop_pending', String(Date.now())); }catch(e){}
+      try{ window.dispatchEvent(new CustomEvent('oscolderst:shop-pending')); }catch(e){}
+    });
     foot.appendChild(a);
     body.appendChild(foot);
 

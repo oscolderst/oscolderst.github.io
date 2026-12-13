@@ -748,6 +748,14 @@ async function handleExtras(req, env, path, json, limits) {
 
 /* Routes for logged-in players. Returns a Response or null. */
 async function handlePlayerExtras(req, env, path, json, limits, user) {
+  /* ---- my StreamElements shop redemptions (for the "you redeemed…" pop-up and support tickets) ---- */
+  if (path === '/shop/redemptions' && req.method === 'GET') {
+    const shop = await shopRedemptions(env, 20000).catch(() => ({ ok: false, list: [] }));
+    const since = Date.now() - 60 * 864e5;
+    const mine = shop.list.filter(x => x.u === user.login && (!x.t || x.t > since)).sort((a, b) => b.t - a.t).slice(0, 20)
+      .map(x => ({ id: x.id, ref: redemptionRef(x), item: x.n, cost: x.c, ts: x.t }));
+    return json({ ok: shop.ok, redemptions: mine });
+  }
   if (path === '/giveaway/enter' && req.method === 'POST') {
     const body = await req.json().catch(() => ({}));
     const g = await currentGiveaway(env, user);
@@ -948,10 +956,10 @@ async function playerSpending(env, login) {
     shop: { ok: shop.ok, count: mine.length, spent: mine.reduce((a, x) => a + x.c, 0), items: Object.values(items).sort((a, b) => b.spent - a.spent), checked: shop.list.length }
   };
 }
-/* The channel's StreamElements store redemptions (last 1,000), cached for 5 minutes. */
-async function shopRedemptions(env) {
+/* The channel's StreamElements store redemptions (last 1,000), cached (5 minutes by default). */
+async function shopRedemptions(env, maxAgeMs) {
   const cached = await kvGet(env, 'se_redemptions');
-  if (cached) return cached;
+  if (cached && (!maxAgeMs || Date.now() - (cached.at || 0) < maxAgeMs)) return cached;
   const id = await seChannel(env), H = { Authorization: 'Bearer ' + env.SE_JWT, Accept: 'application/json' };
   const costs = {};
   try {
@@ -968,13 +976,19 @@ async function shopRedemptions(env) {
       const itemId = d.item && typeof d.item === 'object' ? d.item._id : (d.item || d.itemId), meta = costs[itemId] || {};
       const who = d.redeemer && typeof d.redeemer === 'object' ? (d.redeemer.username || d.redeemer.name) : (d.username || d.redeemer);
       const cost = d.item && typeof d.item === 'object' && d.item.cost != null ? d.item.cost : (d.cost != null ? d.cost : meta.cost);
-      list.push({ u: String(who || '').toLowerCase(), n: (d.item && d.item.name) || meta.name || 'Item', c: Number(cost) || 0, t: Date.parse(d.createdAt) || 0 });
+      list.push({ id: String(d._id || ''), u: String(who || '').toLowerCase(), n: (d.item && d.item.name) || meta.name || 'Item', c: Number(cost) || 0, t: Date.parse(d.createdAt) || 0 });
     }
     if (docs.length < 100) break;
   }
-  const res = { ok, list };
+  const res = { ok, list, at: Date.now() };
   if (ok) await kvSet(env, 'se_redemptions', res, 5 * 60000);
   return res;
+}
+
+/* Short number for a shop redemption, e.g. R-7F3A2C (from the StreamElements id). */
+function redemptionRef(x) {
+  const src = x.id ? x.id.replace(/[^a-z0-9]/gi, '') : (x.t || 0).toString(36);
+  return 'R-' + src.slice(-6).toUpperCase();
 }
 
 /* Cancelled paid giveaway: give the points back, 20 players per call (the admin panel repeats until 0 are left). */
