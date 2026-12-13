@@ -27,7 +27,7 @@
     { href:'/shop/',        icon:'bag',  label:'Shop' },
     { href:'/games/',       icon:'dice', label:'Games' },
     { href:'/giveaways/',   icon:'trophy', label:'Giveaways' },
-    { href:'/leaderboard/', icon:'chart', label:'Leaderboard' },
+    // { href:'/leaderboard/', icon:'chart', label:'Leaderboard' },   // hidden for now (page removed); put it back with /leaderboard/index.html
     { href:'/slot-requests/', icon:'slot', label:'Slot requests' },
     { group:'Links' },
     { href:'https://www.twitch.tv/oscolderst', icon:'twitch', label:'Stream', ext:true },
@@ -152,7 +152,7 @@
       pill.insertAdjacentHTML('beforeend', '<span class="ub-chev">' + ubIcons.chev + '</span>');
       pill.title = u.name + ' — ' + (ubState.points == null ? '' : ubFmt(ubState.points) + ' ' + ubState.label);
       var menu = document.createElement('div'); menu.className = 'ub-menu'; menu.hidden = true;
-      menu.innerHTML = '<a href="/games/">Games</a><a href="/shop/">Shop</a><a href="/shop/#my-redemptions">My redemptions</a><a href="/leaderboard/">Leaderboard</a>';
+      menu.innerHTML = '<a href="/games/">Games</a><a href="/shop/">Shop</a><a href="/shop/#my-redemptions">My redemptions</a>';
       var out = document.createElement('button'); out.type = 'button'; out.textContent = 'Log out';
       out.addEventListener('click', ubLogout);
       menu.appendChild(out);

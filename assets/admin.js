@@ -1080,14 +1080,15 @@
       var socialsBox = h('div', {class:'adm-card'}, [h('div', {class:'adm-label', text:'Social links (Home and Community page)'})]);
       body.appendChild(socialsBox);
       var lbBox = h('div', {class:'adm-card'}, [h('div', {class:'adm-label', text:'Leaderboard prizes (this month)'})]);
-      body.appendChild(lbBox);
-      loading(lbBox, 'the leaderboard', function(){ return api('GET', '/admin/leaderboard').then(function(lr){ leaderboardEditor(lbBox, lr); }); });
+      if(SHOW_LEADERBOARD) body.appendChild(lbBox);
+      if(SHOW_LEADERBOARD) loading(lbBox, 'the leaderboard', function(){ return api('GET', '/admin/leaderboard').then(function(lr){ leaderboardEditor(lbBox, lr); }); });
       var dcBox = h('div', {class:'adm-card'}, [h('div', {class:'adm-label', text:'Discord notifications'})]);
       body.appendChild(dcBox);
       loading(dcBox, 'Discord', function(){ return api('GET', '/admin/discord').then(function(dr){ discordEditor(dcBox, dr); }); });
       loading(socialsBox, 'the social links', function(){ return api('GET', '/admin/socials').then(function(sr){ socialsEditor(socialsBox, sr); }); });
     }); });
   }
+  var SHOW_LEADERBOARD = false;   // the /leaderboard/ page is off for now
   function leaderboardEditor(box, lr){
     var inputs = [0, 1, 2].map(function(i){ return h('input', {type:'text', value:lr.prizes[i] || '', maxlength:80, placeholder:['e.g. 10,000 barrotes', 'e.g. 5,000 barrotes', 'e.g. 2,500 barrotes'][i]}); });
     var noteIn = h('input', {type:'text', value:lr.note || '', maxlength:200, placeholder:'e.g. Prizes are paid in the first stream of the month.'}), msg = h('p', {class:'adm-hint'});
