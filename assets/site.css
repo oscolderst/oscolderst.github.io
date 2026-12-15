@@ -432,7 +432,7 @@
   .shop-field input{padding:11px 13px;border-radius:11px;border:1px solid rgba(255,255,255,.14);background:#0f0f12;color:var(--text);font:inherit;font-size:14px;outline:none;}
   .shop-field input:focus{border-color:rgba(255,182,72,.55);}
   .shop-confirm .gw-msg{margin:0 0 10px;}
-  button.shop-redeem{font:inherit;cursor:pointer;border:0;}
+  button.shop-redeem{font:inherit;font-weight:900;font-size:13px;letter-spacing:.3px;cursor:pointer;border:0;}
   button.shop-redeem:disabled{cursor:default;}
 
   /* Giveaways page */
@@ -634,7 +634,8 @@
   .shop-body{flex:1;display:flex;flex-direction:column;gap:8px;padding:16px 18px 18px;}
   .shop-name{margin:0;font-size:17px;font-weight:800;line-height:1.3;}
   .shop-desc{margin:0;font-size:13px;color:var(--muted);line-height:1.5;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;}
-  .shop-foot{margin-top:auto;padding-top:10px;display:flex;align-items:center;justify-content:space-between;gap:10px;}
+  .shop-foot{margin-top:auto;padding-top:10px;display:flex;flex-direction:column;align-items:stretch;gap:10px;}   /* price, then a full-width button: never wider than the card */
+  .shop-foot .shop-redeem{width:100%;box-sizing:border-box;white-space:normal;text-align:center;line-height:1.2;padding:8px 14px;}
   .shop-cost{color:var(--accent);font-weight:900;font-size:15px;font-variant-numeric:tabular-nums;white-space:nowrap;}
   .shop-redeem{
     display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 18px;border-radius:999px;
