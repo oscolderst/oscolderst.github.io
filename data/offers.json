@@ -297,53 +297,6 @@
         ]
       },
       "fine": "+18 · T&C Apply · New Users Only"
-    },
-    {
-      "id": "db-bet",
-      "name": "DB.bet",
-      "image": "/assets/img/dbbet.webp",
-      "badge": "NEW",
-      "glow": "",
-      "tagline": "Casino up to €1500 + 150 FS",
-      "bigLabel": "Casino bonus",
-      "big": "€1500",
-      "code": "",
-      "rows": [
-        {
-          "icon": "gift",
-          "label": "Casino bonus",
-          "value": "Up to €1500"
-        },
-        {
-          "icon": "spins",
-          "label": "Free spins",
-          "value": "150"
-        },
-        {
-          "icon": "ball",
-          "label": "Sports bonus",
-          "value": "100% up to €100"
-        },
-        {
-          "icon": "card",
-          "label": "Valid on",
-          "value": "1st deposit"
-        }
-      ],
-      "payments": [
-        "visa",
-        "mastercard",
-        "skrill",
-        "neteller",
-        "mbway",
-        "bank",
-        "btc",
-        "eth",
-        "usdt"
-      ],
-      "link": "https://playslotpartners.com/c?offer=149&aff=220",
-      "extra": null,
-      "fine": "+18 · T&C Apply · New Users Only"
     }
   ]
 }
