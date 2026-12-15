@@ -222,3 +222,8 @@ html.sc-lock,html.sc-lock body{overflow:hidden;}
 .sc-redeem-opt:hover{border-color:rgba(255,182,72,.4);}
 .sc-redeem-opt.is-on{border-color:#ffb648;background:rgba(255,182,72,.1);}
 .sc-redeem-opt.is-on::before{content:"✓";color:#ffb648;font-weight:900;}
+
+/* links in messages ([word](https://…) written in Discord) */
+.sc-link{color:var(--sc-accent,#ffb648);text-decoration:underline;text-underline-offset:2px;font-weight:700;}
+.sc-link:hover{text-decoration-thickness:2px;}
+.sc-msg--me .sc-link{color:#1a1206;}

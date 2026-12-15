@@ -91,7 +91,7 @@
     var demoTickets = mode === 'empty' || mode === 'out' ? [] : [
       {id:'t1', title:'Bonus code', status:'open', created:now - 40*60000, msgs:[
         {id:'1', author:'me', text:'Hi! I used the PUBS code but the free spins didn\'t show up.', ts:now - 40*60000},
-        {id:'2', author:'staff', name:'oscolderst', text:'Hey! Free spins are credited after the first deposit is confirmed. How long ago did you deposit?', ts:now - 30*60000}]},
+        {id:'2', author:'staff', name:'oscolderst', text:'Hey! Free spins are credited after the first deposit is confirmed. **How long ago did you deposit?** You can see the rules [here](/reviews/pubs/) or on the [PUBS website](https://example.com/terms).', ts:now - 30*60000}]},
       {id:'t2', title:'Shop / points', status:'closed', created:now - 13*D, msgs:[
         {id:'3', author:'me', text:'My points are not showing in the Shop.', ts:now - 13*D},
         {id:'4', author:'staff', name:'oscolderst', text:'Fixed, try again now!', ts:now - 13*D + 3600000}]},
@@ -214,6 +214,41 @@
   document.addEventListener('keydown', function(e){ if(e.key === 'Escape' && isOpen()) setOpen(false); });
 
   function el(tag, cls, text){ var n = document.createElement(tag); if(cls) n.className = cls; if(text != null) n.textContent = text; return n; }
+
+  /* Message text with links, written the Discord way: [word](https://link) makes "word" a link,
+     a plain https://… link is clickable too, **bold** and *italic* work. Built as DOM nodes, never as HTML. */
+  var RICH = /\[([^\]\n]{1,200})\]\(<?((?:https?:\/\/|\/(?!\/))[^\s<>()]+)>?\)|<(https?:\/\/[^\s<>]+)>|(https?:\/\/[^\s<>]+)|\*\*([^*\n]+)\*\*|\*([^*\n]+)\*|(?:^|(?<=\s))_([^_\n]+)_(?=\s|$|[.,!?])/g;
+  function linkNode(href, label){
+    var a = el('a', 'sc-link', label);
+    a.href = href;
+    var own = /^\/(?!\/)/.test(href) || /^https:\/\/(www\.)?oscolderst\.com(\/|$)/i.test(href);
+    if(!own){ a.target = '_blank'; a.rel = 'noopener nofollow'; }
+    return a;
+  }
+  function richText(text){
+    var frag = document.createDocumentFragment(), last = 0, m;
+    RICH.lastIndex = 0;
+    while((m = RICH.exec(text))){
+      var raw = m[0], start = m.index, tail = '';
+      if(m[4]){                                   // bare link: leave trailing punctuation outside it
+        var t = /[.,!?;:'"]+$/.exec(raw); if(t){ tail = t[0]; raw = raw.slice(0, -tail.length); }
+      }
+      if(start > last) frag.appendChild(document.createTextNode(text.slice(last, start)));
+      if(m[1]) frag.appendChild(linkNode(m[2], m[1]));
+      else if(m[3]) frag.appendChild(linkNode(m[3], m[3]));
+      else if(m[4]) frag.appendChild(linkNode(raw, raw));
+      else if(m[5]) frag.appendChild(el('b', null, m[5]));
+      else if(m[6]) frag.appendChild(el('i', null, m[6]));
+      else if(m[7]) frag.appendChild(el('i', null, m[7]));
+      if(tail) frag.appendChild(document.createTextNode(tail));
+      last = start + m[0].length;
+    }
+    if(last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
+    return frag;
+  }
+  function plainText(text){            // for the one-line preview in the ticket list
+    return String(text || '').replace(/\[([^\]\n]+)\]\(<?[^)\s]+>?\)/g, '$1').replace(/<(https?:\/\/[^\s>]+)>/g, '$1').replace(/\*\*([^*]+)\*\*/g, '$1').replace(/\*([^*\n]+)\*/g, '$1');
+  }
   function btn(cls, html, label){ var b = el('button', cls); b.type = 'button'; b.innerHTML = html; if(label) b.setAttribute('aria-label', label); return b; }
   function time(ts){ return new Date(ts).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}); }
   function ago(ts){
@@ -381,7 +416,7 @@
       top.appendChild(el('span', 'sc-ticket-title', t.title));
       top.appendChild(el('span', 'sc-ticket-ago', ago(t.updated || t.created)));
       main.appendChild(top);
-      main.appendChild(el('span', 'sc-ticket-prev', t.preview || ''));
+      main.appendChild(el('span', 'sc-ticket-prev', plainText(t.preview)));
       main.addEventListener('click', function(){ openTicket(t); });
       row.appendChild(main);
       if(t.status === 'closed'){
@@ -528,7 +563,7 @@
         } else a.textContent = '\ud83d\udcce ' + (f.name || 'File');
         bub.appendChild(a);
       });
-      if(m.text) bub.appendChild(document.createTextNode(m.text));
+      if(m.text) bub.appendChild(richText(m.text));
       bub.appendChild(el('span', 'sc-meta', m.pending ? 'Sending…' : time(m.ts)));
       row.appendChild(bub);
       list.appendChild(row);
