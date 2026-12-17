@@ -1,6 +1,7 @@
 /* Featured offer pop-up: the offer marked "popup" in /data/offers.json (Admin → Offers → "Show as a pop-up")
- * opens once a day for each visitor, after the 18+ check. Not on the Offers page, not in the admin panel,
- * and not on a visit where the giveaway pop-up shows (so two pop-ups never stack). */
+ * opens once a day for each visitor, after the 18+ check. Not on the Offers page or in the admin panel.
+ * When the giveaway pop-up is showing, it waits until that one is closed (two pop-ups never stack).
+ * Add ?offerpopup=1 to any page to see it again straight away. */
 (function(){
   if(/^\/(admin|overlay|offers)(\/|$)/.test(location.pathname)) return;
   var KEY = 'oscolderst_offer_popup', EVERY = 24 * 3600e3;
@@ -12,8 +13,10 @@
   function dayNum(d){ var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || ''); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 864e5 : null; }
   function live(o){ var t = new Date(), end = dayNum(o.ends); return end == null || end >= Date.UTC(t.getFullYear(), t.getMonth(), t.getDate()) / 864e5; }
   function seenRecently(id){ var s = ls(KEY); return s && s.id === id && Date.now() - s.ts < EVERY; }
-  // a giveaway pop-up will show on this visit if a giveaway is open and wasn't shown in this tab yet
-  function giveawayPopupComing(site){
+  var force = /[?&]offerpopup=1\b/.test(location.search);
+  // a giveaway pop-up may still be on its way on this visit (a giveaway is open and wasn't shown in this tab yet)
+  function giveawayMayCome(){
+    var site = window.OSC_SITE;
     if(!site || !site.giveaway) return false;
     try{ return sessionStorage.getItem('oscolderst_gw_popup') !== String(site.giveaway.id); }catch(e){ return false; }
   }
@@ -68,18 +71,21 @@
 
   fetch('/data/offers.json', {cache:'no-cache'}).then(function(r){ return r.json(); }).then(function(d){
     var o = ((d && d.offers) || []).filter(function(x){ return x.popup && live(x); })[0];
-    if(!o || seenRecently(o.id)) return;
+    if(!o || (seenRecently(o.id) && !force)) return;
     if(new RegExp('^/reviews/' + o.id + '/?$').test(location.pathname)) return;     // already on its review page
     var tries = 0;
     (function wait(){
       if(!ageOk()){ if(++tries < 600) setTimeout(wait, 1000); return; }           // after the 18+ check
-      var decide = function(site){ if(!giveawayPopupComing(site)) setTimeout(function(){ open(o); }, 900); };
-      if(window.OSC_SITE) decide(window.OSC_SITE);
-      else {
-        var done = false, once = function(e){ if(done) return; done = true; decide(e && e.detail); };
-        window.addEventListener('oscolderst:site', once);
-        setTimeout(function(){ once(null); }, 4000);                                // site settings didn't come: show it anyway
-      }
+      // give the giveaway pop-up a few seconds to appear first, then show this one once no pop-up is open
+      var started = Date.now(), quiet = 0;
+      (function check(){
+        if(pop) return;
+        var other = document.querySelector('.gwm-modal');
+        if(other){ quiet = 0; return setTimeout(check, 700); }                      // giveaway pop-up open: wait for it to close
+        var waitedEnough = Date.now() - started > (giveawayMayCome() ? 6000 : 1200);
+        if(waitedEnough && ++quiet >= 2) return open(o);
+        setTimeout(check, 700);
+      })();
     })();
   }).catch(function(){});
 })();

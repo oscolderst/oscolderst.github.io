@@ -686,7 +686,7 @@
   .deal-row[aria-busy="true"]{min-height:640px;}
   .deal-error{grid-column:1/-1;text-align:center;color:var(--muted);padding:40px 0;}
 
-  /* ---- featured offer pop-up (assets/offer-popup.js) ---- */
+  /* ---- featured offer pop-up (assets/featured-offer.js) ---- */
   .ofp-card{position:relative;width:100%;max-width:420px;border-radius:26px;overflow:hidden;text-align:center;background:#141417;
     border:1px solid rgba(var(--glow),.6);box-shadow:0 30px 80px rgba(0,0,0,.6),0 0 40px rgba(var(--glow),.28);
     transform:translateY(12px) scale(.96);transition:transform .25s cubic-bezier(.2,.9,.3,1.3);}

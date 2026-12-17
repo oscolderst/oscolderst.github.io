@@ -441,7 +441,7 @@
     rds.src = '/assets/redeem.js?v=20261213p';
     document.body.appendChild(rds);
     var ofp = document.createElement('script');                // featured offer pop-up
-    ofp.src = '/assets/offer-popup.js?v=20261217b';
+    ofp.src = '/assets/featured-offer.js?v=20261217c';
     document.body.appendChild(ofp);
   }
   // other scripts (giveaway) can start the same Twitch login
