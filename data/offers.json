@@ -1,6 +1,59 @@
 {
   "offers": [
     {
+      "id": "ginjinha",
+      "name": "Ginjinha",
+      "image": "/assets/img/ginjinha.webp",
+      "badge": "",
+      "glow": "255,77,94",
+      "tagline": "70% up to €250 + 70 FS",
+      "bigLabel": "Welcome bonus",
+      "big": "70%",
+      "code": "",
+      "rows": [
+        {
+          "icon": "gift",
+          "label": "Max. bonus",
+          "value": "€250"
+        },
+        {
+          "icon": "spins",
+          "label": "Free spins",
+          "value": "70"
+        },
+        {
+          "icon": "slot",
+          "label": "Slot",
+          "value": "Gates of Olympus"
+        },
+        {
+          "icon": "layers",
+          "label": "Valid on",
+          "value": "1st deposit"
+        },
+        {
+          "icon": "card",
+          "label": "Min. deposit",
+          "value": "€10"
+        }
+      ],
+      "payments": [
+        "mbway",
+        "multibanco",
+        "visa",
+        "mastercard",
+        "skrill",
+        "neteller",
+        "bank",
+        "usdt",
+        "usdc"
+      ],
+      "link": "https://partners.meratrack.xyz/click?o=1783&a=1530",
+      "extra": null,
+      "fine": "+18 · T&C Apply · New Users Only",
+      "added": "2026-12-17"
+    },
+    {
       "id": "leon",
       "name": "LEON",
       "image": "/assets/img/leon.webp",
