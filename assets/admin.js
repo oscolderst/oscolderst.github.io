@@ -342,6 +342,11 @@
 
     // dates: NEW badge for 14 days after "added" (when the badge field is empty); "ends" = last day shown on the site
     var dateIn = function(key){ return h('input', {type:'date', value:o[key] || '', onchange:function(e){ if(e.target.value) o[key] = e.target.value; else delete o[key]; changed(); }}); };
+    f.appendChild(h('label', {class:'adm-toggle adm-toggle--big', style:'margin:4px 0 12px'}, [h('input', {type:'checkbox', checked:!!o.popup, onchange:function(e){
+      state.offers.forEach(function(x){ delete x.popup; });          // only one offer can be the pop-up
+      if(e.target.checked) o.popup = true;
+      changed();
+    }}), h('span', {text:'Show this offer as a pop-up when someone opens the site (once a day per visitor; only one offer at a time)'})]));
     f.appendChild(h('div', {class:'adm-grid2'}, [
       field('Added on', dateIn('added'), 'Set by itself for new offers. With the Badge empty, it shows NEW for 14 days.'),
       field('Ends on (optional)', dateIn('ends'), 'Last day on the site. Shows "Ends in X days" in the last week, then hides the offer by itself.')

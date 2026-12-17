@@ -1584,6 +1584,7 @@ function cleanOffers(list) {
       payments: [...new Set((Array.isArray(o.payments) ? o.payments : []).filter(p => OFFER_PAYMENTS.includes(p)))], link, extra, fine: str(o.fine, 120) };
     if (day(o.added)) item.added = day(o.added);
     if (day(o.ends)) item.ends = day(o.ends);
+    if (o.popup === true && !out.some(x => x.popup)) item.popup = true;      // shown as a pop-up when the site opens (one offer at most)
     if (review.rating || review.summary || review.pros.length || review.cons.length || review.licence || review.payout || review.support) item.review = review;
     out.push(item);
   }
