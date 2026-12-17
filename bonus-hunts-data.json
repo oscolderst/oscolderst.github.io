@@ -1,7 +1,245 @@
 {
   "username": "oscolderst",
-  "generatedAt": "2026-12-11T21:26:43.806Z",
+  "generatedAt": "2026-12-17T14:52:44.260Z",
   "hunts": [
+    {
+      "id": "cmxriy5rv0026jcpwdl3ry0tm",
+      "title": "Bonus Hunt 92",
+      "casino": "Stake",
+      "currency": "EUR",
+      "createdAt": "2026-12-17T12:17:20.828Z",
+      "updatedAt": "2026-12-17T12:17:20.828Z",
+      "isOpening": false,
+      "startCost": 500,
+      "bonusCount": 24,
+      "totalWinnings": 0,
+      "profitLoss": -500,
+      "profitLossPercentage": -100,
+      "averagePayoutRequired": 20.83,
+      "currentAverage": 0,
+      "averageBetSize": 0.21,
+      "cumulativeMultiplier": 0,
+      "currentAverageMultiplier": 0,
+      "averageRequiredMultiplier": 100,
+      "highestWin": {
+        "slotName": "RIP City",
+        "provider": "Hacksaw Gaming",
+        "slotImage": "https://mediumrare.imgix.net/34d643b7d8c0b23e734742e5d1c32eb6beb29ee34a69e7cd97486db6c125a2db",
+        "payout": 0,
+        "multiplier": 0,
+        "betSize": 0.2
+      },
+      "highestMulti": {
+        "slotName": "RIP City",
+        "provider": "Hacksaw Gaming",
+        "slotImage": "https://mediumrare.imgix.net/34d643b7d8c0b23e734742e5d1c32eb6beb29ee34a69e7cd97486db6c125a2db",
+        "payout": 0,
+        "multiplier": 0,
+        "betSize": 0.2
+      },
+      "lowestMulti": {
+        "slotName": "RIP City",
+        "provider": "Hacksaw Gaming",
+        "slotImage": "https://mediumrare.imgix.net/34d643b7d8c0b23e734742e5d1c32eb6beb29ee34a69e7cd97486db6c125a2db",
+        "payout": 0,
+        "multiplier": 0,
+        "betSize": 0.2
+      },
+      "bonuses": [
+        {
+          "slotName": "RIP City",
+          "provider": "Hacksaw Gaming",
+          "slotImage": "https://mediumrare.imgix.net/34d643b7d8c0b23e734742e5d1c32eb6beb29ee34a69e7cd97486db6c125a2db",
+          "betSize": 0.2,
+          "multiplier": 0,
+          "payout": 0
+        },
+        {
+          "slotName": "Fist of Destruction Megamultiplier",
+          "provider": "Hacksaw Gaming",
+          "slotImage": "https://mediumrare.imgix.net/518149ec5f2cc9379fe5fded80456ce49c9797d2fbb5de4ce09a4569d7dbe196",
+          "betSize": 0.2,
+          "multiplier": 0,
+          "payout": 0
+        },
+        {
+          "slotName": "Rusty & Curly",
+          "provider": "Hacksaw Gaming",
+          "slotImage": "https://mediumrare.imgix.net/3c00491db9f09d1a2a20ff5d2e90b5668942839bd6b64eb6a6b95726a3e7538b",
+          "betSize": 0.2,
+          "multiplier": 0,
+          "payout": 0
+        },
+        {
+          "slotName": "Slayers Inc",
+          "provider": "Hacksaw Gaming",
+          "slotImage": "https://mediumrare.imgix.net/f08dd3c03232627f508e0b4f458651947e13e46f6d8a53be08507672256d3be2",
+          "betSize": 0.2,
+          "multiplier": 0,
+          "payout": 0
+        },
+        {
+          "slotName": "Duel at Dawn",
+          "provider": "Hacksaw Gaming",
+          "slotImage": "https://mediumrare.imgix.net/bdff3ebf4d04f586ecab90203923fa65b39626ef03359106209089e0c8b1d0d3",
+          "betSize": 0.2,
+          "multiplier": 0,
+          "payout": 0
+        },
+        {
+          "slotName": "FRKN Bananas",
+          "provider": "Hacksaw Gaming",
+          "slotImage": "https://mediumrare.imgix.net/d4c903b8aa3bcbcd3e7cfdd46e14fa5ff3f056922cd470a109438ee41184990e",
+          "betSize": 0.2,
+          "multiplier": 0,
+          "payout": 0
+        },
+        {
+          "slotName": "Buried By Night",
+          "provider": "Hacksaw Gaming",
+          "slotImage": "https://mediumrare.imgix.net/39b46b87001be28384157623261c01bb9e694264d13eb35313765076b6592033",
+          "betSize": 0.2,
+          "multiplier": 0,
+          "payout": 0
+        },
+        {
+          "slotName": "Marlin Masters OG",
+          "provider": "Hacksaw Gaming",
+          "slotImage": "https://mediumrare.imgix.net/66b20e98eb4aff0d4c17fdd853805b128468ecf21dc1f4325021ac270add285e",
+          "betSize": 0.2,
+          "multiplier": 0,
+          "payout": 0
+        },
+        {
+          "slotName": "Lead for Lunch",
+          "provider": "Hacksaw Gaming",
+          "slotImage": "https://mediumrare.imgix.net/ba2e409bb0ddf077ee50b66dbe7bba39e67c2df98b6a8d13c0cdfdd753d0daa7",
+          "betSize": 0.2,
+          "multiplier": 0,
+          "payout": 0
+        },
+        {
+          "slotName": "2 Wild 2 Die",
+          "provider": "Hacksaw Gaming",
+          "slotImage": "https://mediumrare.imgix.net/3abea5bf400894cb665ce003f4e26e6ab285c60473f1a21b6b40ce2180b512b5",
+          "betSize": 0.2,
+          "multiplier": 0,
+          "payout": 0
+        },
+        {
+          "slotName": "Pug Life",
+          "provider": "Hacksaw Gaming",
+          "slotImage": "https://mediumrare.imgix.net/38d0c89012f7195628b72aca978fd149ebe395b97cd081f5a24fd779a25445c4",
+          "betSize": 0.2,
+          "multiplier": 0,
+          "payout": 0
+        },
+        {
+          "slotName": "Magic Piggy",
+          "provider": "Hacksaw Gaming",
+          "slotImage": "https://mediumrare.imgix.net/ba843851fc235993ec6f82b7daa2bb69ec01e6fb1f6dfa79c40e93b5b42a0fdc",
+          "betSize": 0.2,
+          "multiplier": 0,
+          "payout": 0
+        },
+        {
+          "slotName": "Dorks of the Deep",
+          "provider": "Hacksaw Gaming",
+          "slotImage": "https://mediumrare.imgix.net/73558636b4e41b610e1e15aa8f527b84348895dbbfee8f02d1231af77abbe9b1",
+          "betSize": 0.2,
+          "multiplier": 0,
+          "payout": 0
+        },
+        {
+          "slotName": "Benny the Beer",
+          "provider": "Hacksaw Gaming",
+          "slotImage": "https://mediumrare.imgix.net/f52ea5c5ced763586bc45659ed5c5ac8a3c0f1d2edca7a9c390b7ea6ceae4194",
+          "betSize": 0.2,
+          "multiplier": 0,
+          "payout": 0
+        },
+        {
+          "slotName": "Wanted Dead or a Wild",
+          "provider": "Hacksaw Gaming",
+          "slotImage": "https://mediumrare.imgix.net/9ff267150fab30e5f0cff7f09456fa2e5e966015c7fe65969104f4c4c442a746",
+          "betSize": 0.4,
+          "multiplier": 0,
+          "payout": 0
+        },
+        {
+          "slotName": "Godly Gains",
+          "provider": "Bullshark Games",
+          "slotImage": "https://mediumrare.imgix.net/88f53c8c98af19ab1dbcd93188f302c505d726d65686b6c113f317848066386b",
+          "betSize": 0.2,
+          "multiplier": 0,
+          "payout": 0
+        },
+        {
+          "slotName": "Cloud Princess",
+          "provider": "Hacksaw Gaming",
+          "slotImage": "https://mediumrare.imgix.net/c0be957b99d1a534b8fa221a225e87445766948f0b861b42700ad370fb84e22d",
+          "betSize": 0.2,
+          "multiplier": 0,
+          "payout": 0
+        },
+        {
+          "slotName": "Gobstopper Grind",
+          "provider": "Bullshark Games",
+          "slotImage": "https://mediumrare.imgix.net/d0cbbd7913e18dfc2419683cf79b610adaf32d9fbd76fd60a009f9ed90c6ea58",
+          "betSize": 0.2,
+          "multiplier": 0,
+          "payout": 0
+        },
+        {
+          "slotName": "Fist of Destruction",
+          "provider": "Hacksaw Gaming",
+          "slotImage": "https://mediumrare.imgix.net/c123ef1cf5a97e2c94cdbd6db80c47c35afa5af9837f1416eb25ac10dd6c8f50",
+          "betSize": 0.2,
+          "multiplier": 0,
+          "payout": 0
+        },
+        {
+          "slotName": "Book of Time",
+          "provider": "Hacksaw Gaming",
+          "slotImage": "https://mediumrare.imgix.net/a4f33d3918dcccb3b9f98f25bc67c834addfafb00f75cb73aea7cd10e6993c4b",
+          "betSize": 0.2,
+          "multiplier": 0,
+          "payout": 0
+        },
+        {
+          "slotName": "Rotten",
+          "provider": "Hacksaw Gaming",
+          "slotImage": "https://mediumrare.imgix.net/46941e9367474779278145c5ac4dad2ea04d601c3b6deb583087585240459e42",
+          "betSize": 0.2,
+          "multiplier": 0,
+          "payout": 0
+        },
+        {
+          "slotName": "Xmas Drop",
+          "provider": "Hacksaw Gaming",
+          "slotImage": "https://mediumrare.imgix.net/be3cf80fcd859427ca4ecabef13e7dfbee3603eaa3ed2dc975ccc1cb6ee622dc",
+          "betSize": 0.2,
+          "multiplier": 0,
+          "payout": 0
+        },
+        {
+          "slotName": "Big Bass Halloween Splash 1000",
+          "provider": "Pragmatic Play",
+          "slotImage": "https://mediumrare.imgix.net/ab57d0bd9c3265d7c6b0aa25827543285d33dabd25932c1843cc6bc9451ea82d",
+          "betSize": 0.2,
+          "multiplier": 0,
+          "payout": 0
+        },
+        {
+          "slotName": "Gates of Olympus Super Scatter",
+          "provider": "Pragmatic Play",
+          "slotImage": "https://mediumrare.imgix.net/73318f9e220e1637c4b11338d10f377cd997d0232636f5f5a1940167ad0451cd",
+          "betSize": 0.2,
+          "multiplier": 0,
+          "payout": 0
+        }
+      ]
+    },
     {
       "id": "cmwxo156o0084jc6159oodwls",
       "title": "Bonus hunt 91",
