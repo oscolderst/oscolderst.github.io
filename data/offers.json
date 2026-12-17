@@ -60,56 +60,6 @@
       "fine": "+18 · T&C Apply · New Users Only"
     },
     {
-      "id": "vira",
-      "name": "VIRA",
-      "image": "/assets/img/vira.webp",
-      "badge": "NEW",
-      "glow": "",
-      "tagline": "€1,700 + up to 700 FS + up to 55 FB",
-      "bigLabel": "Welcome bonus",
-      "big": "€1700",
-      "code": "",
-      "rows": [
-        {
-          "icon": "gift",
-          "label": "Welcome bonus",
-          "value": "Up to €1,700"
-        },
-        {
-          "icon": "spins",
-          "label": "Free spins",
-          "value": "Up to 700"
-        },
-        {
-          "icon": "ball",
-          "label": "Free bets",
-          "value": "Up to 55"
-        },
-        {
-          "icon": "card",
-          "label": "Min. deposit",
-          "value": "€15"
-        }
-      ],
-      "payments": [
-        "mbway",
-        "multibanco",
-        "bank",
-        "revolut",
-        "n26",
-        "wise",
-        "payshop",
-        "btc",
-        "eth",
-        "usdt",
-        "usdc",
-        "ltc"
-      ],
-      "link": "https://partners.meratrack.xyz/click?o=1710&a=1530",
-      "extra": null,
-      "fine": "+18 · T&C Apply · New Users Only"
-    },
-    {
       "id": "spartibet",
       "name": "SPARTIBET",
       "image": "/assets/img/spartibet.webp",
