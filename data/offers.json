@@ -55,6 +55,56 @@
       "popup": true
     },
     {
+      "id": "cashlounge",
+      "name": "Cash Lounge",
+      "image": "/assets/img/cashlounge.webp",
+      "badge": "",
+      "glow": "61,220,132",
+      "tagline": "525% up to €3,000 + 350 FS",
+      "bigLabel": "Welcome package",
+      "big": "525%",
+      "code": "",
+      "rows": [
+        {
+          "icon": "gift",
+          "label": "Welcome package",
+          "value": "Up to €3,000"
+        },
+        {
+          "icon": "spins",
+          "label": "Free spins",
+          "value": "350"
+        },
+        {
+          "icon": "layers",
+          "label": "Deposits",
+          "value": "1st, 2nd and 3rd"
+        },
+        {
+          "icon": "repeat",
+          "label": "Wager",
+          "value": "40x"
+        },
+        {
+          "icon": "card",
+          "label": "Min. deposit",
+          "value": "€25"
+        }
+      ],
+      "payments": [
+        "mbway",
+        "multibanco",
+        "visa",
+        "mastercard",
+        "btc",
+        "usdt"
+      ],
+      "link": "https://track.trafficflowpartners.com/visit/?bta=39234&nci=6026",
+      "extra": null,
+      "fine": "+18 · T&C Apply · New Users Only",
+      "added": "2026-12-19"
+    },
+    {
       "id": "leon",
       "name": "LEON",
       "image": "/assets/img/leon.webp",
@@ -223,80 +273,6 @@
           {
             "b": "",
             "t": "Valid until 31 January 2027, 22:59."
-          }
-        ]
-      },
-      "fine": "+18 · T&C Apply · New Users Only"
-    },
-    {
-      "id": "palmslots",
-      "name": "PalmSlots",
-      "image": "/assets/img/palmslots.webp",
-      "badge": "NEW",
-      "glow": "",
-      "tagline": "525% up to €2,500 + 275 FS",
-      "bigLabel": "Welcome package",
-      "big": "525%",
-      "code": "",
-      "rows": [
-        {
-          "icon": "gift",
-          "label": "Welcome package",
-          "value": "Up to €2,500"
-        },
-        {
-          "icon": "spins",
-          "label": "Free spins",
-          "value": "275"
-        },
-        {
-          "icon": "layers",
-          "label": "Valid on",
-          "value": "First 4 deposits"
-        },
-        {
-          "icon": "repeat",
-          "label": "Wager",
-          "value": "35x (sticky)"
-        },
-        {
-          "icon": "card",
-          "label": "Min. deposit",
-          "value": "€20"
-        }
-      ],
-      "payments": [
-        "visa",
-        "mastercard",
-        "skrill",
-        "neteller",
-        "btc",
-        "eth",
-        "usdt"
-      ],
-      "link": "https://track.trafficflowpartners.com/visit/?bta=39234&nci=5990",
-      "extra": {
-        "title": "Deposit by deposit",
-        "items": [
-          {
-            "b": "1st deposit:",
-            "t": "150% up to €500 + 75 Free Spins"
-          },
-          {
-            "b": "2nd deposit:",
-            "t": "125% up to €750 + 100 Free Spins"
-          },
-          {
-            "b": "3rd deposit:",
-            "t": "150% up to €500 + 50 Free Spins"
-          },
-          {
-            "b": "4th deposit:",
-            "t": "100% up to €750 + 50 Free Spins"
-          },
-          {
-            "b": "",
-            "t": "Minimum deposit €20 at each stage. Sticky bonus, 35x wager."
           }
         ]
       },
