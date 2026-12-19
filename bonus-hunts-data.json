@@ -1,7 +1,141 @@
 {
   "username": "oscolderst",
-  "generatedAt": "2026-12-18T23:25:16.130Z",
+  "generatedAt": "2026-12-19T08:23:27.648Z",
   "hunts": [
+    {
+      "id": "cmxtfivmw03hvjcyy7mmagjog",
+      "title": "BONUS HUNT 954",
+      "casino": "Stake",
+      "currency": "EUR",
+      "createdAt": "2026-12-18T20:17:01.352Z",
+      "updatedAt": "2026-12-18T21:12:09.353Z",
+      "isOpening": false,
+      "startCost": 600,
+      "bonusCount": 11,
+      "totalWinnings": 616.85,
+      "profitLoss": 16.85,
+      "profitLossPercentage": 2.81,
+      "averagePayoutRequired": 54.55,
+      "currentAverage": 56.08,
+      "averageBetSize": 0.56,
+      "cumulativeMultiplier": 1609.2,
+      "currentAverageMultiplier": 146.29,
+      "averageRequiredMultiplier": 96.77,
+      "highestWin": {
+        "slotName": "Sugar Rush Super Scatter",
+        "provider": "Pragmatic Play",
+        "slotImage": "https://mediumrare.imgix.net/51388f7a7a76f2a575a8b79dac57432f8d6f2833ae1dfd61d82519632001f478",
+        "payout": 205.44,
+        "multiplier": 513.6,
+        "betSize": 0.4
+      },
+      "highestMulti": {
+        "slotName": "Hell Butcher",
+        "provider": "Pragmatic Play",
+        "slotImage": "https://mediumrare.imgix.net/efb193ae6852298ca74a462fb636304ad39eee44bce6c243a86f8ea68bcb156a",
+        "payout": 142.58,
+        "multiplier": 712.9,
+        "betSize": 0.2
+      },
+      "lowestMulti": {
+        "slotName": "Fist of Destruction Megamultiplier",
+        "provider": "Hacksaw Gaming",
+        "slotImage": "https://mediumrare.imgix.net/518149ec5f2cc9379fe5fded80456ce49c9797d2fbb5de4ce09a4569d7dbe196",
+        "payout": 1.28,
+        "multiplier": 3.2,
+        "betSize": 0.4
+      },
+      "bonuses": [
+        {
+          "slotName": "Fist of Destruction Megamultiplier",
+          "provider": "Hacksaw Gaming",
+          "slotImage": "https://mediumrare.imgix.net/518149ec5f2cc9379fe5fded80456ce49c9797d2fbb5de4ce09a4569d7dbe196",
+          "betSize": 0.4,
+          "multiplier": 3.2,
+          "payout": 1.28
+        },
+        {
+          "slotName": "Gates of Olympus 2500",
+          "provider": "Pragmatic Play",
+          "slotImage": "https://mediumrare.imgix.net/0993fd9fa06afec06bab1de08bade3e8e90bf9b4f98db5f77013f1fe4ce40905",
+          "betSize": 0.4,
+          "multiplier": 28.9,
+          "payout": 11.56
+        },
+        {
+          "slotName": "Wild Skullz",
+          "provider": "Pragmatic Play",
+          "slotImage": "https://mediumrare.imgix.net/fe6c0e25e8c759643f1afc213beda089297cb7bca0bc0b686fdf2fbde83f461d",
+          "betSize": 0.4,
+          "multiplier": 20.3,
+          "payout": 8.12
+        },
+        {
+          "slotName": "Sweet Rush Bonanza",
+          "provider": "Pragmatic Play",
+          "slotImage": "https://mediumrare.imgix.net/d8b0e546601b9e21c097752be41c5f5e1b3cc245711547ea026ac54d67cbe65f",
+          "betSize": 0.6,
+          "multiplier": 130.95,
+          "payout": 78.57
+        },
+        {
+          "slotName": "Pug Life",
+          "provider": "Hacksaw Gaming",
+          "slotImage": "https://mediumrare.imgix.net/38d0c89012f7195628b72aca978fd149ebe395b97cd081f5a24fd779a25445c4",
+          "betSize": 0.6,
+          "multiplier": 20.9,
+          "payout": 12.54
+        },
+        {
+          "slotName": "Le Santa",
+          "provider": "Hacksaw Gaming",
+          "slotImage": "https://mediumrare.imgix.net/1e5412c31cad1b948b6bd65698e1b848f9293c0977a47eda4375b624b5483c87",
+          "betSize": 0.6,
+          "multiplier": 39.2,
+          "payout": 23.52
+        },
+        {
+          "slotName": "Dork Unit",
+          "provider": "Hacksaw Gaming",
+          "slotImage": "https://mediumrare.imgix.net/33cd5a34c3937da326652a3beb44fe9c3680118c363a060ca5670847595561a5",
+          "betSize": 0.6,
+          "multiplier": 3.8,
+          "payout": 2.28
+        },
+        {
+          "slotName": "Gates of Olympus Super Scatter",
+          "provider": "Pragmatic Play",
+          "slotImage": "https://mediumrare.imgix.net/73318f9e220e1637c4b11338d10f377cd997d0232636f5f5a1940167ad0451cd",
+          "betSize": 0.8,
+          "multiplier": 78.95,
+          "payout": 63.16
+        },
+        {
+          "slotName": "Gates of Olympus 1000",
+          "provider": "Pragmatic Play",
+          "slotImage": "https://mediumrare.imgix.net/fdf333e96a5e21555bbb4e9e04a3ee4e1986c9cca9aa75141597041cc8334d23",
+          "betSize": 1.2,
+          "multiplier": 56.5,
+          "payout": 67.8
+        },
+        {
+          "slotName": "Hell Butcher",
+          "provider": "Pragmatic Play",
+          "slotImage": "https://mediumrare.imgix.net/efb193ae6852298ca74a462fb636304ad39eee44bce6c243a86f8ea68bcb156a",
+          "betSize": 0.2,
+          "multiplier": 712.9,
+          "payout": 142.58
+        },
+        {
+          "slotName": "Sugar Rush Super Scatter",
+          "provider": "Pragmatic Play",
+          "slotImage": "https://mediumrare.imgix.net/51388f7a7a76f2a575a8b79dac57432f8d6f2833ae1dfd61d82519632001f478",
+          "betSize": 0.4,
+          "multiplier": 513.6,
+          "payout": 205.44
+        }
+      ]
+    },
     {
       "id": "cmxsyjajo006hjcue3zdfgp6h",
       "title": "Bonus Hunt 94",
