@@ -543,7 +543,7 @@ async function verify(env, header, allowAdmin) {
  * ===================================================================================== */
 const OFFERS_PATH = 'data/offers.json';
 const OFFER_ICONS = ['gift', 'spins', 'ball', 'card', 'layers', 'repeat', 'slot', 'clock', 'calendar', 'users', 'percent', 'star', 'cash'];
-const OFFER_PAYMENTS = ['visa', 'mastercard', 'applepay', 'googlepay', 'skrill', 'neteller', 'paysafecard', 'mbway', 'multibanco', 'bank', 'revolut', 'n26', 'wise', 'payshop', 'btc', 'eth', 'usdt', 'usdc', 'ltc'];
+const OFFER_PAYMENTS = ['visa', 'mastercard', 'applepay', 'googlepay', 'skrill', 'neteller', 'paysafecard', 'mbway', 'multibanco', 'bank', 'revolut', 'n26', 'wise', 'payshop', 'btc', 'eth', 'usdt', 'usdc', 'ltc', 'sol', 'bnb', 'trx', 'xrp', 'doge', 'bch', 'paypal'];
 const CRASH_K = 0.00006;          // multiplier = e^(K × ms): 2× after ~11.6 s, 10× after ~38 s
 const CRASH_COUNTDOWN = 1500;     // ms before the rocket starts
 const CRASH_MAX = 1000;

@@ -129,6 +129,8 @@
   .pm svg{height:14px;width:auto;}
   .pm-visa{font-style:italic;font-weight:900;font-size:12px;letter-spacing:.5px;color:#fff;background:#1a1f71;border-color:#1a1f71;}
   .pm-skrill{color:#fff;background:#862165;border-color:#862165;}
+  .pm-paypal{color:#fff;background:#003087;border-color:#003087;font-style:italic;}
+  .pm-paypal b{color:#59b7ff;font-weight:900;}
   .pm-mbway{background:#000;border-color:rgba(255,255,255,.18);padding:0 7px;}
   .pm-mbway img{display:block;height:18px;width:auto;}
   .pm-neteller{color:#fff;background:#3d7b3c;border-color:#3d7b3c;font-size:10px;}

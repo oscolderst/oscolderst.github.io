@@ -39,7 +39,14 @@
     eth:{name:"Ethereum", html:"<span class=\"pm pm-coin\" title=\"Ethereum\"><i style=\"background:#627eea\">&#926;</i>ETH</span>"},
     usdt:{name:"Tether (USDT)", html:"<span class=\"pm pm-coin\" title=\"Tether (USDT)\"><i style=\"background:#26a17b\">&#8366;</i>USDT</span>"},
     usdc:{name:"USD Coin (USDC)", html:"<span class=\"pm pm-coin\" title=\"USD Coin (USDC)\"><i style=\"background:#2775ca\">$</i>USDC</span>"},
-    ltc:{name:"Litecoin", html:"<span class=\"pm pm-coin\" title=\"Litecoin\"><i style=\"background:#345d9d\">&#321;</i>LTC</span>"}
+    ltc:{name:"Litecoin", html:"<span class=\"pm pm-coin\" title=\"Litecoin\"><i style=\"background:#345d9d\">&#321;</i>LTC</span>"},
+    sol:{name:"Solana", html:"<span class=\"pm pm-coin\" title=\"Solana\"><i style=\"background:#9945ff\">&#8801;</i>SOL</span>"},
+    bnb:{name:"BNB", html:"<span class=\"pm pm-coin\" title=\"BNB\"><i style=\"background:#f3ba2f;color:#1a1206\">&#9670;</i>BNB</span>"},
+    trx:{name:"TRON (TRX)", html:"<span class=\"pm pm-coin\" title=\"TRON (TRX)\"><i style=\"background:#ef0027\">&#9650;</i>TRX</span>"},
+    xrp:{name:"XRP", html:"<span class=\"pm pm-coin\" title=\"XRP\"><i style=\"background:#2a2f35\">&#10005;</i>XRP</span>"},
+    doge:{name:"Dogecoin", html:"<span class=\"pm pm-coin\" title=\"Dogecoin\"><i style=\"background:#c2a633\">&#208;</i>DOGE</span>"},
+    bch:{name:"Bitcoin Cash", html:"<span class=\"pm pm-coin\" title=\"Bitcoin Cash\"><i style=\"background:#0ac18e\">&#8383;</i>BCH</span>"},
+    paypal:{name:"PayPal", html:"<span class=\"pm pm-paypal\" title=\"PayPal\"><b>Pay</b>Pal</span>"}
   };
   var PLUS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
   var COPY_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>';

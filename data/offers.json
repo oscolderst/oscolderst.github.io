@@ -55,6 +55,84 @@
       "popup": true
     },
     {
+      "id": "spintroll",
+      "name": "Spintroll",
+      "image": "/assets/img/spintroll.webp",
+      "badge": "",
+      "glow": "61,220,132",
+      "tagline": "100% up to $2,500",
+      "bigLabel": "Welcome bonus",
+      "big": "100%",
+      "code": "",
+      "rows": [
+        {
+          "icon": "gift",
+          "label": "Max. bonus",
+          "value": "$2,500"
+        },
+        {
+          "icon": "layers",
+          "label": "Valid on",
+          "value": "1st deposit"
+        },
+        {
+          "icon": "card",
+          "label": "Min. deposit",
+          "value": "$10"
+        },
+        {
+          "icon": "cash",
+          "label": "Crypto",
+          "value": "11 coins"
+        },
+        {
+          "icon": "slot",
+          "label": "Slots",
+          "value": "7,800+"
+        }
+      ],
+      "payments": [
+        "visa",
+        "mastercard",
+        "applepay",
+        "googlepay",
+        "paypal",
+        "revolut",
+        "bank",
+        "btc",
+        "eth",
+        "sol",
+        "usdt",
+        "usdc",
+        "bnb",
+        "trx",
+        "xrp",
+        "ltc",
+        "doge",
+        "bch"
+      ],
+      "link": "https://partners.meratrack.xyz/click?o=1830&a=1530",
+      "extra": {
+        "title": "How the bonus works",
+        "items": [
+          {
+            "b": "Deposit first:",
+            "t": "your deposit is played first, and the bonus is credited when your deposit runs out."
+          },
+          {
+            "b": "Unlock:",
+            "t": "the casino shows 4 conditions to complete before you get the bonus. Check them in your account."
+          },
+          {
+            "b": "Payments:",
+            "t": "crypto (BTC, ETH, SOL, USDT, USDC, BNB, TRX, XRP, LTC, DOGE, BCH), or buy with card, Apple Pay, Google Pay, PayPal, Revolut Pay or SEPA bank transfer."
+          }
+        ]
+      },
+      "fine": "+18 · T&C Apply · New Users Only",
+      "added": "2026-12-29"
+    },
+    {
       "id": "cashlounge",
       "name": "Cash Lounge",
       "image": "/assets/img/cashlounge.webp",
